@@ -1,0 +1,32 @@
+FILESEXTRAPATHS:prepend := "${THISDIR}/files:"
+
+ETH_MODE    ?= "dhcp"
+
+SRC_URI += " \
+    file://interfaces \
+    file://interfaces.dhcp   \
+    file://interfaces.static \
+"
+
+do_install:append() {
+    if ${@bb.utils.contains('DISTRO_FEATURES', 'network-config', 'true', 'false', d)}; then
+        install -d ${D}${sysconfdir}/network
+        install -m 0644 ${WORKDIR}/interfaces \
+            ${D}${sysconfdir}/network/interfaces
+
+        if [ "${ETH_MODE}" = "static" ]; then
+            cat ${WORKDIR}/interfaces.static \
+                >> ${D}${sysconfdir}/network/interfaces
+            sed -i -e "s,@ETH_IP@,${ETH_IP},g" \
+                ${D}${sysconfdir}/network/interfaces
+            sed -i -e "s,@ETH_NETMASK@,${ETH_NETMASK},g" \
+                ${D}${sysconfdir}/network/interfaces
+            sed -i -e "s,@ETH_GATEWAY@,${ETH_GATEWAY},g" \
+                ${D}${sysconfdir}/network/interfaces
+        else
+            cat ${WORKDIR}/interfaces.dhcp \
+                >> ${D}${sysconfdir}/network/interfaces
+        fi
+
+    fi
+}

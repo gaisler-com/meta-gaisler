@@ -1,0 +1,5 @@
+auto eth0
+iface eth0 inet static
+    address @ETH_IP@
+    netmask @ETH_NETMASK@
+    gateway @ETH_GATEWAY@

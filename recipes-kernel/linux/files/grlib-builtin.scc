@@ -1,0 +1,4 @@
+define KFEATURE_DESCRIPTION "GRLIB drivers built-in modules"
+define KFEATURE_COMPATIBILITY board
+
+kconf hardware grlib-builtin.cfg
