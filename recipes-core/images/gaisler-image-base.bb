@@ -7,3 +7,10 @@ IMAGE_INSTALL += " \
     packagegroup-core-boot \
     packagegroup-gaisler   \
 "
+ROOTFS_POSTPROCESS_COMMAND += "start_dropbear_if_present;"
+start_dropbear_if_present() {
+    if [ -f ${IMAGE_ROOTFS}${sysconfdir}/init.d/dropbear ]; then
+        grep -q '/etc/init.d/dropbear start' ${IMAGE_ROOTFS}${sysconfdir}/inittab || \
+            echo '::sysinit:/etc/init.d/dropbear start' >> ${IMAGE_ROOTFS}${sysconfdir}/inittab
+    fi
+}
