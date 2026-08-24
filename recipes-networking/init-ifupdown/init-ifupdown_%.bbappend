@@ -11,11 +11,11 @@ SRC_URI += " \
 do_install:append() {
     if ${@bb.utils.contains('DISTRO_FEATURES', 'network-config', 'true', 'false', d)}; then
         install -d ${D}${sysconfdir}/network
-        install -m 0644 ${WORKDIR}/interfaces \
+        install -m 0644 ${UNPACKDIR}/interfaces \
             ${D}${sysconfdir}/network/interfaces
 
         if [ "${ETH_MODE}" = "static" ]; then
-            cat ${WORKDIR}/interfaces.static \
+            cat ${UNPACKDIR}/interfaces.static \
                 >> ${D}${sysconfdir}/network/interfaces
             sed -i -e "s,@ETH_IP@,${ETH_IP},g" \
                 ${D}${sysconfdir}/network/interfaces
@@ -24,7 +24,7 @@ do_install:append() {
             sed -i -e "s,@ETH_GATEWAY@,${ETH_GATEWAY},g" \
                 ${D}${sysconfdir}/network/interfaces
         else
-            cat ${WORKDIR}/interfaces.dhcp \
+            cat ${UNPACKDIR}/interfaces.dhcp \
                 >> ${D}${sysconfdir}/network/interfaces
         fi
 

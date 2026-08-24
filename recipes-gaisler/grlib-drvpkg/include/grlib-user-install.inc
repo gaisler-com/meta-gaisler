@@ -13,7 +13,7 @@ SRC_URI:append = " \
 
 SRC_URI[grlib.sha256sum] = "44b0e3b1d7887117c2c3a5802c1875a712cbf8a0745d7afd222d746997885ee6"
 
-S = "${WORKDIR}/grlib-linux-drvpkg-${PV}"
+S = "${UNPACKDIR}/grlib-linux-drvpkg-${PV}"
 
 EXTRA_OEMAKE += "CC='${CC}' CFLAGS='${CFLAGS}' LDFLAGS='${LDFLAGS}'"
 

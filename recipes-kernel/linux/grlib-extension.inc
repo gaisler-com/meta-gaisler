@@ -10,7 +10,7 @@ SRC_URI:append = " \
 
 SRC_URI[grlib.sha256sum] = "44b0e3b1d7887117c2c3a5802c1875a712cbf8a0745d7afd222d746997885ee6"
 
-GRLIB_DRVPKG_DIR ?= "${WORKDIR}/grlib-linux-drvpkg-${GRLIB_DRV_PV}/kernel/drivers/grlib"
+GRLIB_DRVPKG_DIR ?= "${UNPACKDIR}/grlib-linux-drvpkg-${GRLIB_DRV_PV}/kernel/drivers/grlib"
 
 grlib_inject() {
     ktree="$1"
