@@ -21,8 +21,14 @@ do_install:append() {
                 ${D}${sysconfdir}/network/interfaces
             sed -i -e "s,@ETH_NETMASK@,${ETH_NETMASK},g" \
                 ${D}${sysconfdir}/network/interfaces
-            sed -i -e "s,@ETH_GATEWAY@,${ETH_GATEWAY},g" \
-                ${D}${sysconfdir}/network/interfaces
+            # A target on a network without a router has no gateway.
+            if [ -n "${ETH_GATEWAY}" ]; then
+                sed -i -e "s,@ETH_GATEWAY@,${ETH_GATEWAY},g" \
+                    ${D}${sysconfdir}/network/interfaces
+            else
+                sed -i -e "/@ETH_GATEWAY@/d" \
+                    ${D}${sysconfdir}/network/interfaces
+            fi
         else
             cat ${UNPACKDIR}/interfaces.dhcp \
                 >> ${D}${sysconfdir}/network/interfaces
