@@ -1,0 +1,118 @@
+From d41bfcd3fed6adf745b61d5a2177ca5bdbfa34fa Mon Sep 17 00:00:00 2001
+From: Ludwig Rydberg <ludwig.rydberg@gaisler.com>
+Date: Wed, 1 Oct 2025 08:05:36 +0200
+Subject: [PATCH 080/103] net: greth: Add support for changing MTU size
+
+Add support for changing MTU. The minimum MTU size is set to ETH_MIN_MTU
+(68B) which goes well with the requirements of all GRETH's.
+
+The maximum mtu sizes:
+GRETH/GRETH_GBIT: 1500
+GRETH2: 9216
+
+Signed-off-by: Ludwig Rydberg <ludwig.rydberg@gaisler.com>
+---
+ drivers/net/ethernet/aeroflex/greth2.c     |  1 +
+ drivers/net/ethernet/aeroflex/greth_gbit.c |  2 ++
+ drivers/net/ethernet/aeroflex/greth_hw.h   |  1 +
+ drivers/net/ethernet/aeroflex/greth_main.c | 26 ++++++++++++++++++++++
+ 4 files changed, 30 insertions(+)
+
+diff --git a/drivers/net/ethernet/aeroflex/greth2.c b/drivers/net/ethernet/aeroflex/greth2.c
+index 8b7888a5ecb4..e03ea1e2f35b 100644
+--- a/drivers/net/ethernet/aeroflex/greth2.c
++++ b/drivers/net/ethernet/aeroflex/greth2.c
+@@ -379,6 +379,7 @@ static const struct greth_hwif greth2_hwif = {
+ 		.get_regs_len = sizeof(struct greth2_regs),
+ 		.bd_desc_len = sizeof(struct greth2_bd),
+ 		.max_frame_sz = GRETH2_MAX_FRAME_SIZE,
++		.max_mtu = GRETH2_MAX_MTU,
+ 	},
+ 	.mac_ops = {
+ 		.set_hash_filter = greth2_set_hash_filter,
+diff --git a/drivers/net/ethernet/aeroflex/greth_gbit.c b/drivers/net/ethernet/aeroflex/greth_gbit.c
+index 6b43a6492f72..5b86dd963394 100644
+--- a/drivers/net/ethernet/aeroflex/greth_gbit.c
++++ b/drivers/net/ethernet/aeroflex/greth_gbit.c
+@@ -24,6 +24,7 @@
+ #define GRETH_CTRL_GA         0x8000000
+ #define GRETH_CTRL_EA         0x80000000
+ 
++#define GRETH_MAX_MTU		1500
+ /* Buffer size.
+  * Gbit MAC uses tagged maximum frame size which is 1518 excluding CRC.
+  * Set to 1520 to make all buffers word aligned for non-gbit MAC.
+@@ -259,6 +260,7 @@ static const struct greth_hwif greth_gbit_hwif = {
+ 		.dma_alignment = 1024,
+ 		.get_regs_len = sizeof(struct greth_gbit_regs),
+ 		.max_frame_sz = MAX_FRAME_SIZE,
++		.max_mtu = GRETH_MAX_MTU,
+ 	},
+ 	.mac_ops = {
+ 		.set_hash_filter = greth_gbit_set_hash_filter,
+diff --git a/drivers/net/ethernet/aeroflex/greth_hw.h b/drivers/net/ethernet/aeroflex/greth_hw.h
+index 677b2332142b..fa766b528b8a 100644
+--- a/drivers/net/ethernet/aeroflex/greth_hw.h
++++ b/drivers/net/ethernet/aeroflex/greth_hw.h
+@@ -19,6 +19,7 @@ struct greth_hw_cfg {
+ 	u32 dma_alignment;
+ 	u32 get_regs_len;
+ 	size_t max_frame_sz;
++	size_t max_mtu;
+ };
+ 
+ struct greth_hw_txbd_errors {
+diff --git a/drivers/net/ethernet/aeroflex/greth_main.c b/drivers/net/ethernet/aeroflex/greth_main.c
+index fd273f981138..4884c9679ffa 100644
+--- a/drivers/net/ethernet/aeroflex/greth_main.c
++++ b/drivers/net/ethernet/aeroflex/greth_main.c
+@@ -1141,6 +1141,28 @@ static void greth_get_regs(struct net_device *dev, struct ethtool_regs *regs, vo
+ 		buff[i] = GRETH_REGLOAD(greth_regs[i]);
+ }
+ 
++/**
++ * greth_change_mtu
++ * @dev:	Pointer to device
++ * @new_mtu:	New mtu value to be applied
++ *
++ * Return: Returns 0 if hardware supports the new mtu value
++ *
++ * This is the change mtu driver routine. It checks if the GRETH hardware
++ * supports the requested mtu size before changing it.
++ */
++static int greth_change_mtu(struct net_device *ndev, int new_mtu)
++{
++	struct greth_private *greth = netdev_priv(ndev);
++
++	if (new_mtu > greth->hw.hwif->hw_cfg.max_mtu)
++		return -EINVAL;
++
++	WRITE_ONCE(ndev->mtu, new_mtu);
++
++	return 0;
++}
++
+ static const struct ethtool_ops greth_ethtool_ops = {
+ 	.get_msglevel		= greth_get_msglevel,
+ 	.set_msglevel		= greth_set_msglevel,
+@@ -1158,6 +1180,7 @@ static struct net_device_ops greth_netdev_ops = {
+ 	.ndo_start_xmit		= greth_start_xmit,
+ 	.ndo_set_mac_address	= greth_set_mac_add,
+ 	.ndo_validate_addr	= eth_validate_addr,
++	.ndo_change_mtu		= greth_change_mtu,
+ };
+ 
+ static inline int wait_for_mdio(struct greth_private *greth)
+@@ -1670,6 +1693,9 @@ int greth_probe(struct platform_device *pdev, const struct greth_hwif *hwif)
+ 		greth_netdev_ops.ndo_start_xmit = greth_start_xmit_gbit;
+ 	}
+ 
++	dev->min_mtu = ETH_MIN_MTU;
++	dev->max_mtu = greth->hw.hwif->hw_cfg.max_mtu;
++
+ 	if (hw_caps->multicast) {
+ 		greth_netdev_ops.ndo_set_rx_mode = greth_set_multicast_list;
+ 		dev->flags |= IFF_MULTICAST;
+-- 
+2.35.3
+

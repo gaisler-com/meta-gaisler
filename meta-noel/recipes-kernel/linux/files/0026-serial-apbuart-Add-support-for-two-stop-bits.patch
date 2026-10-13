@@ -1,0 +1,156 @@
+From d88cc703cd7e697319ec556c782ce811ad2d7661 Mon Sep 17 00:00:00 2001
+From: Ludwig Rydberg <ludwig.rydberg@gaisler.com>
+Date: Tue, 27 May 2025 21:01:48 +0200
+Subject: [PATCH 026/103] serial: apbuart: Add support for two stop bits
+
+Introduce support for configuring two stop bits using the CSTOPB
+termios flag, if the hardware supports it.
+
+Signed-off-by: Ludwig Rydberg <ludwig.rydberg@gaisler.com>
+---
+ drivers/tty/serial/apbuart.c | 39 ++++++++++++++++++++++++++++++------
+ drivers/tty/serial/apbuart.h |  8 ++++++++
+ 2 files changed, 41 insertions(+), 6 deletions(-)
+
+diff --git a/drivers/tty/serial/apbuart.c b/drivers/tty/serial/apbuart.c
+index 24aca4aa39ed..244d849fea79 100644
+--- a/drivers/tty/serial/apbuart.c
++++ b/drivers/tty/serial/apbuart.c
+@@ -228,6 +228,7 @@ static void apbuart_set_termios(struct uart_port *port,
+ 	unsigned int cr;
+ 	unsigned long flags;
+ 	unsigned int baud, quot;
++	struct grlib_apbuart_port *apbuart = to_apbuart_port(port);
+ 
+ 	/* Ask the core to calculate the divisor for us. */
+ 	baud = uart_get_baud_rate(port, termios, old, 0, port->uartclk / 16);
+@@ -237,7 +238,7 @@ static void apbuart_set_termios(struct uart_port *port,
+ 	/* uart_get_divisor calc a *16 uart freq, apbuart is *8 */
+ 	quot = (uart_get_divisor(port, baud)) * 2;
+ 	cr = UART_GET_CTRL(port);
+-	cr &= ~(UART_CTRL_PE | UART_CTRL_PS);
++	cr &= ~(UART_CTRL_PE | UART_CTRL_PS | UART_CTRL_NS);
+ 
+ 	if (termios->c_cflag & PARENB) {
+ 		cr |= UART_CTRL_PE;
+@@ -249,6 +250,13 @@ static void apbuart_set_termios(struct uart_port *port,
+ 	if (termios->c_cflag & CRTSCTS)
+ 		cr |= UART_CTRL_FL;
+ 
++	if (apbuart->has_cstopb) {
++		if (termios->c_cflag & CSTOPB)
++			cr |= UART_CTRL_NS;
++	} else {
++		termios->c_cflag &= ~CSTOPB;
++	}
++
+ 	uart_port_lock_irqsave(port, &flags);
+ 
+ 	/* Update the per-port timeout. */
+@@ -333,7 +341,6 @@ static const struct uart_ops grlib_apbuart_ops = {
+ 	.verify_port = apbuart_verify_port,
+ };
+ 
+-static struct uart_port grlib_apbuart_ports[UART_NR];
+ static DECLARE_BITMAP(apbuart_ports_in_use, UART_NR);
+ 
+ static int apbuart_scan_fifo_size(struct uart_port *port, int portnumber)
+@@ -420,7 +427,7 @@ static void apbuart_console_putchar(struct uart_port *port, unsigned char ch)
+ static void
+ apbuart_console_write(struct console *co, const char *s, unsigned int count)
+ {
+-	struct uart_port *port = &grlib_apbuart_ports[co->index];
++	struct uart_port *port = &grlib_apbuart_ports[co->index].port;
+ 	unsigned int status, old_cr, new_cr;
+ 
+ 	/* First save the CR then disable the interrupts */
+@@ -482,7 +489,7 @@ static int __init apbuart_console_setup(struct console *co, char *options)
+ 	if (co->index >= UART_NR)
+ 		co->index = 0;
+ 
+-	port = &grlib_apbuart_ports[co->index];
++	port = &grlib_apbuart_ports[co->index].port;
+ 
+ 	if (!port->membase)
+ 		return -ENODEV;
+@@ -572,6 +579,24 @@ static struct uart_driver grlib_apbuart_driver = {
+ /* OF Platform Driver                                                       */
+ /* ======================================================================== */
+ 
++static void apbuart_probe_hwcap(struct uart_port *port)
++{
++	struct grlib_apbuart_port *apbuart = to_apbuart_port(port);
++	unsigned long ctrl;
++
++	/* Detect if two stop bits are supported */
++	ctrl = UART_GET_CTRL(port);
++	UART_PUT_CTRL(port, ctrl | UART_CTRL_NS);
++	if (UART_GET_CTRL(port) & UART_CTRL_NS) {
++		/* Two stop bits are supported */
++		apbuart->has_cstopb = true;
++		UART_PUT_CTRL(port, ctrl);
++	} else {
++		/* Only one stop bit is supported */
++		apbuart->has_cstopb = false;
++	}
++}
++
+ static int apbuart_probe(struct platform_device *op)
+ {
+ 	struct uart_port *port = NULL;
+@@ -629,7 +654,7 @@ static int apbuart_probe(struct platform_device *op)
+ 	if (test_and_set_bit(line, apbuart_ports_in_use))
+ 		return -EBUSY;
+ 
+-	port = &grlib_apbuart_ports[line];
++	port = &grlib_apbuart_ports[line].port;
+ 
+ 	port->mapbase = mem->start;
+ 	port->membase = base;
+@@ -645,6 +670,8 @@ static int apbuart_probe(struct platform_device *op)
+ 	port->fifosize = apbuart_scan_fifo_size((struct uart_port *) port, line);
+ 	port->dev = &op->dev;
+ 
++	apbuart_probe_hwcap(port);
++
+ 	uart_add_one_port(&grlib_apbuart_driver, (struct uart_port *) port);
+ 
+ 	apbuart_flush_fifo((struct uart_port *) port);
+@@ -708,7 +735,7 @@ static void __exit grlib_apbuart_exit(void)
+ 	for (i = 0; i < UART_NR; i++)
+ 		if (test_bit(i, apbuart_ports_in_use))
+ 			uart_remove_one_port(&grlib_apbuart_driver,
+-					     &grlib_apbuart_ports[i]);
++					     &grlib_apbuart_ports[i].port);
+ 
+ 	bitmap_zero(apbuart_ports_in_use, UART_NR);
+ 
+diff --git a/drivers/tty/serial/apbuart.h b/drivers/tty/serial/apbuart.h
+index 37c0f06c128b..e3501d93913b 100644
+--- a/drivers/tty/serial/apbuart.h
++++ b/drivers/tty/serial/apbuart.h
+@@ -13,6 +13,13 @@ struct grlib_apbuart_regs_map {
+ 	u32 scaler;
+ };
+ 
++struct grlib_apbuart_port {
++	struct uart_port port;
++	bool has_cstopb;
++};
++
++static struct grlib_apbuart_port grlib_apbuart_ports[UART_NR];
++#define to_apbuart_port(p) container_of(p, struct grlib_apbuart_port, port);
+ /*
+  *  The following defines the bits in the APBUART Status Registers.
+  */
+@@ -37,6 +44,7 @@ struct grlib_apbuart_regs_map {
+ #define UART_CTRL_FL     0x00000040	/* Flow control enable */
+ #define UART_CTRL_LB     0x00000080	/* Loopback enable */
+ #define UART_CTRL_DB     0x00000800	/* Loopback enable */
++#define UART_CTRL_NS     0x00008000	/* Number of stop bits */
+ 
+ #define APBBASE(port) ((struct grlib_apbuart_regs_map *)((port)->membase))
+ 
+-- 
+2.35.3
+

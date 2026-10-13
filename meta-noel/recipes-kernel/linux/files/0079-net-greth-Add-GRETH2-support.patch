@@ -1,0 +1,493 @@
+From 36d7e1a83e7dc18d92fac18e98122ce7c5e0d2cf Mon Sep 17 00:00:00 2001
+From: Ludwig Rydberg <ludwig.rydberg@gaisler.com>
+Date: Mon, 29 Sep 2025 08:12:28 +0200
+Subject: [PATCH 079/103] net: greth: Add GRETH2 support
+
+Add basic support for Frontgrade Gaisler's GRETH2 core from the GRLIB
+IP core library.
+
+Key differences compared to GRETH_GBIT:
+  Max frame size is 9234 = MAX_MTU(9216) + VLAN(4) + ETH_HLEN(14)
+  Different descriptor table layout
+  Alignment requirement on descriptor table: 4096
+  Different register map layout
+  Different handling for detecting a complete descriptor
+  Descriptors can use 64-bit addresses for DMA
+  Hardware timestamping capable
+
+Signed-off-by: Ludwig Rydberg <ludwig.rydberg@gaisler.com>
+---
+ drivers/net/ethernet/aeroflex/Makefile |   2 +-
+ drivers/net/ethernet/aeroflex/greth2.c | 450 +++++++++++++++++++++++++
+ 2 files changed, 451 insertions(+), 1 deletion(-)
+ create mode 100644 drivers/net/ethernet/aeroflex/greth2.c
+
+diff --git a/drivers/net/ethernet/aeroflex/Makefile b/drivers/net/ethernet/aeroflex/Makefile
+index c4527cd64a28..b478cfc43dad 100644
+--- a/drivers/net/ethernet/aeroflex/Makefile
++++ b/drivers/net/ethernet/aeroflex/Makefile
+@@ -3,4 +3,4 @@
+ # Makefile for the Aeroflex Gaisler network device drivers.
+ #
+ 
+-obj-$(CONFIG_GRETH) += greth_main.o greth_gbit.o
++obj-$(CONFIG_GRETH) += greth_main.o greth_gbit.o greth2.o
+diff --git a/drivers/net/ethernet/aeroflex/greth2.c b/drivers/net/ethernet/aeroflex/greth2.c
+new file mode 100644
+index 000000000000..8b7888a5ecb4
+--- /dev/null
++++ b/drivers/net/ethernet/aeroflex/greth2.c
+@@ -0,0 +1,450 @@
++// SPDX-License-Identifier: GPL-2.0-or-later
++/*
++ * 2025 (c) Frontgrade Gaisler AB
++ *
++ * This driver supports GRETH2 Ethernet MACs
++ * available in the GRLIB IP core library.
++ *
++ * Full documentation of both cores can be found here:
++ * https://www.gaisler.com/products/grlib/grip.pdf
++ *
++ * The GRETH2 Ethernet MAC supports 10/100/1000 Mbit speed in both
++ * full- and half-duplex.
++ *
++ * Supported features for the DMA channels are Scatter Gather I/O and TCP/UDP
++ * over IPv4 checksum offloading for both receiver and transmitter.
++ *
++ * Additional features:
++ *   - Jumbo frames (max MTU size 9216).
++ *   - Basic 802.1Q support.
++ *   - Hardware timestamping of RX/TX packets.
++ *
++ */
++
++#include <linux/platform_device.h>
++#include <linux/netdevice.h>
++
++#include "greth.h"
++#include "greth_hw.h"
++
++struct greth2_regs {
++	struct greth_regs base;
++	u32 tx_desc_p_msb;
++	u32 tx_desc_p_lsb;
++	u32 reserved0[2];
++	u32 rx_desc_p_msb;
++	u32 rx_desc_p_lsb;
++	u32 edclip;
++	u32 hash_msb;
++	u32 hash_lsb;
++	u32 edcl_mac_msb;
++	u32 edcl_mac_lsb;
++	u32 reserved1;
++	u32 caps;
++};
++
++struct greth2_bd {
++	u32 ctrl;
++	u32 stat;
++	u32 addr_msb;
++	u32 addr_lsb;
++	u32 ts_msb;
++	u32 ts_lsb;
++	u32 reserved[2];
++};
++
++/* Buffer size.
++ * Gbit MAC uses tagged maximum frame size which is 9234 excluding CRC.
++ */
++
++#define GRETH2_MAX_MTU		9216
++#define GRETH2_MAX_FRAME_SIZE	9234
++#define GRETH2_CAP_TC_BIT	0
++#define GRETH2_CAP_TC		BIT(GRETH2_CAP_TC_BIT)
++#define GRETH2_CAP_ME_BIT	1
++#define GRETH2_CAP_ME		BIT(GRETH2_CAP_ME_BIT)
++#define GRETH2_CAP_MC_BIT	2
++#define GRETH2_CAP_MC		BIT(GRETH2_CAP_MC_BIT)
++#define GRETH2_CAP_EA_BIT	3
++#define GRETH2_CAP_EA		BIT(GRETH2_CAP_EA_BIT)
++#define GRETH2_CAP_EM_BIT	5
++#define GRETH2_CAP_EM		BIT(GRETH2_CAP_EM_BIT)
++
++#define GRETH2_TXBD_CTRL_EN_BIT		31
++#define GRETH2_TXBD_CTRL_EN		BIT(GRETH2_TXBD_CTRL_EN_BIT)
++#define GRETH2_TXBD_CTRL_WR_BIT		30
++#define GRETH2_TXBD_CTRL_WR		BIT(GRETH2_TXBD_CTRL_WR_BIT)
++#define GRETH2_TXBD_CTRL_IE_BIT		29
++#define GRETH2_TXBD_CTRL_IE		BIT(GRETH2_TXBD_CTRL_IE_BIT)
++#define GRETH2_TXBD_CTRL_MORE_BIT	28
++#define GRETH2_TXBD_CTRL_MORE		BIT(GRETH2_TXBD_CTRL_MORE_BIT)
++#define GRETH2_TXBD_CTRL_IPCS_BIT	27
++#define GRETH2_TXBD_CTRL_IPCS		BIT(GRETH2_TXBD_CTRL_IPCS_BIT)
++#define GRETH2_TXBD_CTRL_UDPCS_BIT	26
++#define GRETH2_TXBD_CTRL_UDPCS		BIT(GRETH2_TXBD_CTRL_UDPCS_BIT)
++#define GRETH2_TXBD_CTRL_TCPCS_BIT	25
++#define GRETH2_TXBD_CTRL_TCPCS		BIT(GRETH2_TXBD_CTRL_TCPCS_BIT)
++#define GRETH2_TXBD_CTRL_CSALL (GRETH2_TXBD_CTRL_IPCS |                        \
++				GRETH2_TXBD_CTRL_TCPCS |                       \
++				GRETH2_TXBD_CTRL_UDPCS)
++
++#define GRETH2_TXBD_STAT_ERR_LC_BIT	4
++#define GRETH2_TXBD_STAT_ERR_LC		BIT(GRETH2_TXBD_STAT_ERR_LC_BIT)
++#define GRETH2_TXBD_STAT_ERR_AL_BIT	3
++#define GRETH2_TXBD_STAT_ERR_AL		BIT(GRETH2_TXBD_STAT_ERR_AL_BIT)
++#define GRETH2_TXBD_STAT_ERR_UE_BIT	2
++#define GRETH2_TXBD_STAT_ERR_UE		BIT(GRETH2_TXBD_STAT_ERR_UE_BIT)
++#define GRETH2_TXBD_STAT_CO_BIT		1
++#define GRETH2_TXBD_STAT_CO		BIT(GRETH2_TXBD_STAT_CO_BIT)
++#define GRETH2_TXBD_STAT_ST_BIT		0
++#define GRETH2_TXBD_STAT_ST		BIT(GRETH2_TXBD_STAT_ST_BIT)
++#define GRETH2_TXBD_STATUS (GRETH2_TXBD_STAT_ERR_LC | \
++			    GRETH2_TXBD_STAT_ERR_UE | \
++			    GRETH2_TXBD_STAT_ERR_AL)
++
++#define GRETH2_RXBD_CTRL_EN_BIT		31
++#define GRETH2_RXBD_CTRL_EN		BIT(GRETH2_RXBD_CTRL_EN_BIT)
++#define GRETH2_RXBD_CTRL_WR_BIT		30
++#define GRETH2_RXBD_CTRL_WR		BIT(GRETH2_RXBD_CTRL_WR_BIT)
++#define GRETH2_RXBD_CTRL_IE_BIT		29
++#define GRETH2_RXBD_CTRL_IE		BIT(GRETH2_RXBD_CTRL_IE_BIT)
++
++#define GRETH2_RXBD_STATUS		GENMASK(29, 17)
++#define GRETH2_RXBD_STAT_CO_BIT		31
++#define GRETH2_RXBD_STAT_CO		BIT(GRETH2_RXBD_STAT_CO_BIT)
++#define GRETH2_RXBD_STAT_ST_BIT		30
++#define GRETH2_RXBD_STAT_ST		BIT(GRETH2_RXBD_STAT_ST_BIT)
++#define GRETH2_RXBD_STAT_ERR_LE_BIT	29
++#define GRETH2_RXBD_STAT_ERR_LE		BIT(GRETH2_RXBD_STAT_ERR_LE_BIT)
++#define GRETH2_RXBD_STAT_ERR_OE_BIT	28
++#define GRETH2_RXBD_STAT_ERR_OE		BIT(GRETH2_RXBD_STAT_ERR_OE_BIT)
++#define GRETH2_RXBD_STAT_ERR_CRC_BIT	27
++#define GRETH2_RXBD_STAT_ERR_CRC	BIT(GRETH2_RXBD_STAT_ERR_CRC_BIT)
++#define GRETH2_RXBD_STAT_ERR_FT_BIT	26
++#define GRETH2_RXBD_STAT_ERR_FT		BIT(GRETH2_RXBD_STAT_ERR_FT_BIT)
++#define GRETH2_RXBD_STAT_ERR_AE_BIT	25
++#define GRETH2_RXBD_STAT_ERR_AE		BIT(GRETH2_RXBD_STAT_ERR_AE_BIT)
++#define GRETH2_RXBD_STAT_MCAST_BIT	24
++#define GRETH2_RXBD_STAT_MCAST		BIT(GRETH2_RXBD_STAT_MCAST_BIT)
++#define GRETH2_RXBD_STAT_IP_BIT		23
++#define GRETH2_RXBD_STAT_IP		BIT(GRETH2_RXBD_STAT_IP_BIT)
++#define GRETH2_RXBD_STAT_IP_CSERR_BIT	22
++#define GRETH2_RXBD_STAT_IP_CSERR	BIT(GRETH2_RXBD_STAT_IP_CSERR_BIT)
++#define GRETH2_RXBD_STAT_UDP_BIT	21
++#define GRETH2_RXBD_STAT_UDP		BIT(GRETH2_RXBD_STAT_UDP_BIT)
++#define GRETH2_RXBD_STAT_UDP_CSERR_BIT	20
++#define GRETH2_RXBD_STAT_UDP_CSERR	BIT(GRETH2_RXBD_STAT_UDP_CSERR_BIT)
++#define GRETH2_RXBD_STAT_TCP_BIT	19
++#define GRETH2_RXBD_STAT_TCP		BIT(GRETH2_RXBD_STAT_TCP_BIT)
++#define GRETH2_RXBD_STAT_TCP_CSERR_BIT	18
++#define GRETH2_RXBD_STAT_TCP_CSERR	BIT(GRETH2_RXBD_STAT_TCP_CSERR_BIT)
++#define GRETH2_RXBD_STAT_IP_FRAG_BIT	17
++#define GRETH2_RXBD_STAT_IP_FRAG	BIT(GRETH2_RXBD_STAT_IP_FRAG_BIT)
++
++#define GRETH2_BD_LEN			GENMASK(13, 0)
++
++static void greth2_set_hash_filter(struct greth_hw *self,
++				   u32 hash_msb, u32 hash_lsb)
++{
++	struct greth2_regs __iomem *regs =
++		(struct greth2_regs __iomem *)self->regs;
++
++	GRETH_REGSAVE(regs->hash_msb, hash_msb);
++	GRETH_REGSAVE(regs->hash_lsb, hash_lsb);
++}
++
++static void greth2_txbd_set_base(struct greth_hw *self, dma_addr_t addr)
++{
++	struct greth2_regs __iomem *regs =
++		(struct greth2_regs __iomem *)self->regs;
++
++	GRETH_REGSAVE(regs->tx_desc_p_msb, 0);
++
++	GRETH_REGSAVE(regs->tx_desc_p_lsb, lower_32_bits(addr));
++}
++
++static void greth2_rxbd_set_base(struct greth_hw *self, dma_addr_t addr)
++{
++	struct greth2_regs __iomem *regs =
++		(struct greth2_regs __iomem *)self->regs;
++
++	GRETH_REGSAVE(regs->rx_desc_p_msb, 0);
++
++	GRETH_REGSAVE(regs->rx_desc_p_lsb, lower_32_bits(addr));
++}
++
++static u32 greth2_get_status(struct greth_hw *self, void *desc)
++{
++	struct greth2_bd *bdp = desc;
++
++	return greth_read_bd(&bdp->stat);
++}
++
++static dma_addr_t greth2_get_addr(struct greth_hw *self, void *desc)
++{
++	struct greth2_bd *bdp = desc;
++	dma_addr_t dma_addr = 0;
++
++	return dma_addr | greth_read_bd(&bdp->addr_lsb);
++}
++
++static void greth2_set_addr(struct greth_hw *self, void *desc, dma_addr_t dma_addr)
++{
++	struct greth2_bd *bdp = desc;
++
++	greth_write_bd(&bdp->addr_msb, 0);
++
++	greth_write_bd(&bdp->addr_lsb, lower_32_bits(dma_addr));
++}
++
++static u32 greth2_txbd_get_pkt_len(struct greth_hw *self, void *desc)
++{
++	struct greth2_bd *bdp = desc;
++
++	return greth_read_bd(&bdp->ctrl) & GRETH2_BD_LEN;
++}
++
++static u32 greth2_rxbd_get_pkt_len(struct greth_hw *self, void *desc)
++{
++	struct greth2_bd *bdp = desc;
++
++	return greth_read_bd(&bdp->stat) & GRETH2_BD_LEN;
++}
++
++static int greth2_hw_caps_init(struct greth_hw *self)
++{
++	struct greth_hw_caps *hw_caps = &self->hw_caps;
++	struct greth2_regs __iomem *regs;
++	u32 val;
++
++	regs = (struct greth2_regs __iomem *)self->regs;
++
++	/* Fill in capabilities */
++	val = GRETH_REGLOAD(regs->caps);
++	hw_caps->have_edcl = val & GRETH2_CAP_EA ? 1 : 0;
++	hw_caps->mdio_int_en = val & GRETH2_CAP_ME ? 1 : 0;
++	hw_caps->multicast = val & GRETH2_CAP_MC ? 1 : 0;
++	hw_caps->gbit_mac = 1;
++
++	/* Clear TX/RX base */
++	GRETH_REGSAVE(regs->tx_desc_p_msb, 0);
++	GRETH_REGSAVE(regs->tx_desc_p_lsb, 0);
++
++	GRETH_REGSAVE(regs->rx_desc_p_lsb, 0);
++	GRETH_REGSAVE(regs->rx_desc_p_msb, 0);
++
++	return 0;
++}
++
++static bool greth2_rxbd_is_completed(struct greth_hw *self, void *desc, u32 status)
++{
++	struct greth2_bd *bdp = desc;
++	u32 ctrl;
++
++	ctrl = greth_read_bd(&bdp->ctrl);
++
++	/* A RX descriptor is considered completed when its enabled,
++	 * started and completed.
++	 */
++	return (ctrl & GRETH2_RXBD_CTRL_EN) &&
++	       (status & GRETH2_RXBD_STAT_ST) &&
++	       (status & GRETH2_RXBD_STAT_CO);
++}
++
++static bool greth2_txbd_is_completed(struct greth_hw *self, void *desc, u32 status)
++{
++	struct greth2_bd *bdp = desc;
++	u32 ctrl;
++
++	ctrl = greth_read_bd(&bdp->ctrl);
++
++	/* A TX descriptor is considered completed when its enabled,
++	 * started and completed.
++	 */
++	return (ctrl & GRETH2_TXBD_CTRL_EN) &&
++	       (status & GRETH2_TXBD_STAT_ST) &&
++	       (status & GRETH2_TXBD_STAT_CO);
++}
++
++static void greth2_clear(struct greth_hw *self, void *desc)
++{
++	struct greth2_bd *bdp = desc;
++
++	greth_write_bd(&bdp->ctrl, 0);
++	greth_write_bd(&bdp->stat, 0);
++}
++
++static bool greth2_rxbd_is_hw_checksummed(struct greth_hw *self, u32 status)
++{
++	if (status & GRETH2_RXBD_STAT_IP_FRAG)
++		return false;
++
++	if ((status & GRETH2_RXBD_STAT_IP) && (status & GRETH2_RXBD_STAT_IP_CSERR))
++		return false;
++
++	if ((status & GRETH2_RXBD_STAT_UDP) && (status & GRETH2_RXBD_STAT_UDP_CSERR))
++		return false;
++
++	if ((status & GRETH2_RXBD_STAT_TCP) && (status & GRETH2_RXBD_STAT_TCP_CSERR))
++		return false;
++
++	return true;
++}
++
++static void greth2_txbd_set_en_bit(struct greth_hw *self, void *desc)
++{
++	struct greth2_bd *bdp = desc;
++	u32 ctrl;
++
++	ctrl = greth_read_bd(&bdp->ctrl);
++
++	greth_write_bd(&bdp->ctrl, ctrl | GRETH2_TXBD_CTRL_EN);
++}
++
++static bool greth2_txbd_get_errors(struct greth_hw *self, u32 status,
++				       struct greth_hw_txbd_errors *errors)
++{
++	if ((status & GRETH2_TXBD_STATUS) == 0)
++		return false;
++
++	errors->al = !!(status & GRETH2_TXBD_STAT_ERR_AL);
++	errors->ue = !!(status & GRETH2_TXBD_STAT_ERR_UE);
++	errors->lc = !!(status & GRETH2_TXBD_STAT_ERR_LC);
++
++	return true;
++}
++
++static bool greth2_rxbd_get_errors(struct greth_hw *self, u32 status,
++				       struct greth_hw_rxbd_errors *errors)
++{
++	if ((status & GRETH2_RXBD_STATUS) == 0)
++		return false;
++
++	errors->ft = !!(status & GRETH2_RXBD_STAT_ERR_FT);
++	errors->ae = !!(status & GRETH2_RXBD_STAT_ERR_AE);
++	errors->le = !!(status & GRETH2_RXBD_STAT_ERR_LE);
++	errors->oe = !!(status & GRETH2_RXBD_STAT_ERR_OE);
++	errors->crc = !!(status & GRETH2_RXBD_STAT_ERR_CRC);
++
++	return true;
++}
++
++static void greth2_txbd_enable(struct greth_hw *self, void *desc,
++			       struct greth_hw_txbd_enable_params *params)
++{
++	struct greth2_bd *bdp = desc;
++	u32 ctrl = 0;
++
++	greth2_clear(self, desc);
++
++	if (params->more)
++		ctrl |= GRETH2_TXBD_CTRL_MORE;
++
++	if (params->wrap)
++		ctrl |= GRETH2_TXBD_CTRL_WR;
++
++	if (params->irq_en)
++		ctrl |= GRETH2_TXBD_CTRL_IE;
++
++	if (params->chksum)
++		ctrl |= GRETH2_TXBD_CTRL_CSALL;
++
++	if (params->enable)
++		ctrl |= GRETH2_TXBD_CTRL_EN;
++
++	ctrl |= params->pkt_len & GRETH2_BD_LEN;
++
++	greth_write_bd(&bdp->ctrl, ctrl);
++}
++
++static void greth2_rxbd_enable(struct greth_hw *self, void *desc, bool wrap)
++{
++	u32 ctrl = GRETH2_RXBD_CTRL_EN | GRETH2_RXBD_CTRL_IE;
++	struct greth2_bd *bdp = desc;
++
++	greth2_clear(self, desc);
++
++	if (wrap)
++		ctrl |= GRETH2_RXBD_CTRL_WR;
++
++	greth_write_bd(&bdp->ctrl, ctrl);
++}
++
++static const struct greth_hwif greth2_hwif = {
++	.hw_caps_init = greth2_hw_caps_init,
++	.hw_cfg = {
++		.desc_ring_sz_bytes = 4096,
++		.dma_alignment = 4096,
++		.dma_flags = __GFP_ZERO,
++		.get_regs_len = sizeof(struct greth2_regs),
++		.bd_desc_len = sizeof(struct greth2_bd),
++		.max_frame_sz = GRETH2_MAX_FRAME_SIZE,
++	},
++	.mac_ops = {
++		.set_hash_filter = greth2_set_hash_filter,
++	},
++	.txbd_ops = {
++		.set_bd_base = greth2_txbd_set_base,
++		.get_status = greth2_get_status,
++		.set_addr = greth2_set_addr,
++		.get_addr = greth2_get_addr,
++		.is_completed = greth2_txbd_is_completed,
++		.clear = greth2_clear,
++		.get_pkt_len = greth2_txbd_get_pkt_len,
++		.set_en_bit = greth2_txbd_set_en_bit,
++		.get_errors = greth2_txbd_get_errors,
++		.enable = greth2_txbd_enable,
++	},
++	.rxbd_ops = {
++		.set_bd_base = greth2_rxbd_set_base,
++		.get_status = greth2_get_status,
++		.set_addr = greth2_set_addr,
++		.get_addr = greth2_get_addr,
++		.is_completed = greth2_rxbd_is_completed,
++		.clear = greth2_clear,
++		.get_pkt_len = greth2_rxbd_get_pkt_len,
++		.is_hw_checksummed = greth2_rxbd_is_hw_checksummed,
++		.get_errors = greth2_rxbd_get_errors,
++		.enable = greth2_rxbd_enable,
++	},
++};
++
++static int greth2_probe(struct platform_device *pdev)
++{
++	return greth_probe(pdev, &greth2_hwif);
++}
++
++static void greth2_remove(struct platform_device *pdev)
++{
++	greth_remove(pdev);
++}
++
++static const struct of_device_id greth2_of_match[] = {
++	{
++		.name = "01_0e5",
++	},
++	{
++		.name = "GAISLER_GRETH2",
++	},
++	{
++		.compatible = "gaisler,greth2",
++	},
++	{},
++};
++
++MODULE_DEVICE_TABLE(of, greth2_of_match);
++
++static struct platform_driver greth2_driver = {
++	.driver = {
++		.name = "grlib-greth2",
++		.of_match_table = greth2_of_match,
++	},
++	.probe = greth2_probe,
++	.remove = greth2_remove,
++};
++
++module_platform_driver(greth2_driver);
++
++MODULE_AUTHOR("Frontgrade Gaisler AB");
++MODULE_DESCRIPTION("Frontgrade Gaisler GRETH2 driver");
++MODULE_LICENSE("GPL");
+-- 
+2.35.3
+

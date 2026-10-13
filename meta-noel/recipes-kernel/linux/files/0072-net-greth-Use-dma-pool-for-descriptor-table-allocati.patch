@@ -1,0 +1,108 @@
+From 58c2c1bdcfca8aaf65589eb05d48ac659a4a462d Mon Sep 17 00:00:00 2001
+From: Ludwig Rydberg <ludwig.rydberg@gaisler.com>
+Date: Wed, 17 Sep 2025 15:46:32 +0200
+Subject: [PATCH 072/103] net: greth: Use dma pool for descriptor table
+ allocations
+
+Introduce dma_pools for allocating descriptor tables to simplify DMA
+related configuration like alignment requirements of different GRETH
+versions.
+
+Signed-off-by: Ludwig Rydberg <ludwig.rydberg@gaisler.com>
+---
+ drivers/net/ethernet/aeroflex/greth.h      |  1 +
+ drivers/net/ethernet/aeroflex/greth_main.c | 35 ++++++++++++++--------
+ 2 files changed, 24 insertions(+), 12 deletions(-)
+
+diff --git a/drivers/net/ethernet/aeroflex/greth.h b/drivers/net/ethernet/aeroflex/greth.h
+index 20b74c999722..f085f909d19b 100644
+--- a/drivers/net/ethernet/aeroflex/greth.h
++++ b/drivers/net/ethernet/aeroflex/greth.h
+@@ -86,6 +86,7 @@ struct greth_private {
+ 	void *tx_bd_base;	/* Address of Tx BDs. */
+ 	dma_addr_t rx_bd_base_phys;
+ 	dma_addr_t tx_bd_base_phys;
++	struct dma_pool *dma_pool;
+ 
+ 	int irq;
+ 
+diff --git a/drivers/net/ethernet/aeroflex/greth_main.c b/drivers/net/ethernet/aeroflex/greth_main.c
+index ee4c06a33daf..06cef4fb6879 100644
+--- a/drivers/net/ethernet/aeroflex/greth_main.c
++++ b/drivers/net/ethernet/aeroflex/greth_main.c
+@@ -38,6 +38,7 @@
+ #include <linux/mod_devicetable.h>
+ #include <linux/of_mdio.h>
+ #include <linux/of_net.h>
++#include <linux/dmapool.h>
+ 
+ #ifdef CONFIG_SPARC
+ #include <asm/idprom.h>
+@@ -1578,21 +1579,29 @@ int greth_probe(struct platform_device *pdev, const struct greth_hwif *hwif)
+ 		goto error2;
+ 	}
+ 
++	/* Allocate a DMA pool from which the coherent memory for the
++	 * RX/TX descriptor rings will be allocated from.
++	 */
++
++	greth->dma_pool = dma_pool_create("greth_dma", greth->dev,
++					  greth->hw.hwif->hw_cfg.desc_ring_sz_bytes, 0, 0);
++	if (!greth->dma_pool) {
++		err = -ENOMEM;
++		dev_err(greth->dev, "failed to allocate dma pool\n");
++		goto error3;
++	}
++
+ 	/* Allocate TX descriptor ring in coherent memory */
+-	greth->tx_bd_base = dma_alloc_coherent(greth->dev,
+-					       greth->hw.hwif->hw_cfg.desc_ring_sz_bytes,
+-					       &greth->tx_bd_base_phys,
+-					       GFP_KERNEL);
++	greth->tx_bd_base = dma_pool_alloc(greth->dma_pool, GFP_KERNEL,
++					   &greth->tx_bd_base_phys);
+ 	if (!greth->tx_bd_base) {
+ 		err = -ENOMEM;
+ 		goto error3;
+ 	}
+ 
+ 	/* Allocate RX descriptor ring in coherent memory */
+-	greth->rx_bd_base = dma_alloc_coherent(greth->dev,
+-					       greth->hw.hwif->hw_cfg.desc_ring_sz_bytes,
+-					       &greth->rx_bd_base_phys,
+-					       GFP_KERNEL);
++	greth->rx_bd_base = dma_pool_alloc(greth->dma_pool, GFP_KERNEL,
++					   &greth->rx_bd_base_phys);
+ 	if (!greth->rx_bd_base) {
+ 		err = -ENOMEM;
+ 		goto error4;
+@@ -1666,9 +1675,10 @@ int greth_probe(struct platform_device *pdev, const struct greth_hwif *hwif)
+ 	return 0;
+ 
+ error5:
+-	dma_free_coherent(greth->dev, 1024, greth->rx_bd_base, greth->rx_bd_base_phys);
++	dma_pool_free(greth->dma_pool, greth->rx_bd_base, greth->rx_bd_base_phys);
+ error4:
+-	dma_free_coherent(greth->dev, 1024, greth->tx_bd_base, greth->tx_bd_base_phys);
++	dma_pool_free(greth->dma_pool, greth->tx_bd_base, greth->tx_bd_base_phys);
++	dma_pool_destroy(greth->dma_pool);
+ error3:
+ 	if (of_phy_is_fixed_link(pdev->dev.of_node))
+ 		of_phy_deregister_fixed_link(pdev->dev.of_node);
+@@ -1687,10 +1697,11 @@ void greth_remove(struct platform_device *pdev)
+ 	struct greth_private *greth = netdev_priv(ndev);
+ 
+ 	/* Free descriptor areas */
+-	dma_free_coherent(&pdev->dev, 1024, greth->rx_bd_base, greth->rx_bd_base_phys);
++	dma_pool_free(greth->dma_pool, greth->rx_bd_base, greth->rx_bd_base_phys);
+ 
+-	dma_free_coherent(&pdev->dev, 1024, greth->tx_bd_base, greth->tx_bd_base_phys);
++	dma_pool_free(greth->dma_pool, greth->tx_bd_base, greth->tx_bd_base_phys);
+ 
++	dma_pool_destroy(greth->dma_pool);
+ 	if (ndev->phydev) {
+ 		phy_stop(ndev->phydev);
+ 		phy_disconnect(ndev->phydev);
+-- 
+2.35.3
+

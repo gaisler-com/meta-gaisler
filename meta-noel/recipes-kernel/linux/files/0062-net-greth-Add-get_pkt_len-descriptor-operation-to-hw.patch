@@ -1,0 +1,128 @@
+From 7f48f236a2d9d69a24888698f809a091f07bb229 Mon Sep 17 00:00:00 2001
+From: Ludwig Rydberg <ludwig.rydberg@gaisler.com>
+Date: Tue, 9 Dec 2025 22:55:20 +0100
+Subject: [PATCH 062/103] net: greth: Add get_pkt_len() descriptor operation to
+ hwif
+
+Let the common code use the get_pkt_len() operation of the hwif
+to fetch the packet length of a buffer descriptor.
+
+Signed-off-by: Ludwig Rydberg <ludwig.rydberg@gaisler.com>
+---
+ drivers/net/ethernet/aeroflex/greth_gbit.c |  9 +++++++++
+ drivers/net/ethernet/aeroflex/greth_hw.h   |  1 +
+ drivers/net/ethernet/aeroflex/greth_main.c | 18 ++++++++++--------
+ 3 files changed, 20 insertions(+), 8 deletions(-)
+
+diff --git a/drivers/net/ethernet/aeroflex/greth_gbit.c b/drivers/net/ethernet/aeroflex/greth_gbit.c
+index fcbf563f5d15..49a759da85a6 100644
+--- a/drivers/net/ethernet/aeroflex/greth_gbit.c
++++ b/drivers/net/ethernet/aeroflex/greth_gbit.c
+@@ -86,6 +86,13 @@ static void greth_gbit_clear(struct greth_hw *self, void *desc)
+ 	greth_write_bd(&bdp->stat, 0);
+ }
+ 
++static u32 greth_gbit_get_pkt_len(struct greth_hw *self, void *desc)
++{
++	struct greth_bd *bdp = desc;
++
++	return greth_read_bd(&bdp->stat) & GRETH_BD_LEN;
++}
++
+ static const struct greth_hwif greth_gbit_hwif = {
+ 	.hw_caps_init = greth_gbit_hw_caps_init,
+ 	.hw_cfg = {
+@@ -98,6 +105,7 @@ static const struct greth_hwif greth_gbit_hwif = {
+ 		.get_addr = greth_gbit_get_addr,
+ 		.is_completed = greth_gbit_is_completed,
+ 		.clear = greth_gbit_clear,
++		.get_pkt_len = greth_gbit_get_pkt_len,
+ 	},
+ 	.rxbd_ops = {
+ 		.set_bd_base = greth_gbit_set_rxbd_base,
+@@ -106,6 +114,7 @@ static const struct greth_hwif greth_gbit_hwif = {
+ 		.get_addr = greth_gbit_get_addr,
+ 		.is_completed = greth_gbit_is_completed,
+ 		.clear = greth_gbit_clear,
++		.get_pkt_len = greth_gbit_get_pkt_len,
+ 	},
+ };
+ 
+diff --git a/drivers/net/ethernet/aeroflex/greth_hw.h b/drivers/net/ethernet/aeroflex/greth_hw.h
+index 29091c885cc1..48bca8844fa0 100644
+--- a/drivers/net/ethernet/aeroflex/greth_hw.h
++++ b/drivers/net/ethernet/aeroflex/greth_hw.h
+@@ -23,6 +23,7 @@ struct greth_bd_ops {
+ 	dma_addr_t (*get_addr)(struct greth_hw *self, void *desc);
+ 	bool (*is_completed)(struct greth_hw *self, void *desc, u32 status);
+ 	void (*clear)(struct greth_hw *self, void *desc);
++	u32 (*get_pkt_len)(struct greth_hw *self, void *desc);
+ };
+ 
+ struct greth_hwif {
+diff --git a/drivers/net/ethernet/aeroflex/greth_main.c b/drivers/net/ethernet/aeroflex/greth_main.c
+index c980e59916f0..0ec874e12fb1 100644
+--- a/drivers/net/ethernet/aeroflex/greth_main.c
++++ b/drivers/net/ethernet/aeroflex/greth_main.c
+@@ -425,18 +425,20 @@ greth_start_xmit(struct sk_buff *skb, struct net_device *dev)
+ 	dma_sync_single_for_device(greth->dev, dma_addr, skb->len, DMA_TO_DEVICE);
+ 
+ 	status = GRETH_BD_EN | GRETH_BD_IE | (skb->len & GRETH_BD_LEN);
+-	greth->tx_bufs_length[greth->tx_next] = skb->len & GRETH_BD_LEN;
+ 
+ 	/* Wrap around descriptor ring */
+ 	if (greth->tx_next == GRETH_TXBD_NUM_MASK) {
+ 		status |= GRETH_BD_WR;
+ 	}
+ 
++	/* Write descriptor control word and enable transmission */
++	greth_write_bd(&bdp->stat, status);
++	greth->tx_bufs_length[greth->tx_next] =
++		greth->hw.hwif->txbd_ops.get_pkt_len(&greth->hw, bdp);
++
+ 	greth->tx_next = NEXT_TX(greth->tx_next);
+ 	greth->tx_free--;
+ 
+-	/* Write descriptor control word and enable transmission */
+-	greth_write_bd(&bdp->stat, status);
+ 	spin_lock_irqsave(&greth->devlock, flags); /*save from poll/irq*/
+ 	greth_enable_tx(greth);
+ 	spin_unlock_irqrestore(&greth->devlock, flags);
+@@ -563,13 +565,13 @@ greth_start_xmit_gbit(struct sk_buff *skb, struct net_device *dev)
+ 	for (i = 0; greth->tx_next + i != curr_tx; i++) {
+ 		const struct greth_bd_ops *txbd_ops = &greth->hw.hwif->txbd_ops;
+ 		dma_addr_t dma_addr;
+-		u32 status;
++		u32 status, pkt_len;
+ 
+ 		bdp = tx_bd_base + greth->tx_next + i;
+ 		dma_addr = txbd_ops->get_addr(&greth->hw, bdp);
+ 		status = txbd_ops->get_status(&greth->hw, bdp);
+-		dma_unmap_single(greth->dev, dma_addr, status & GRETH_BD_LEN,
+-				 DMA_TO_DEVICE);
++		pkt_len = txbd_ops->get_pkt_len(&greth->hw, bdp);
++		dma_unmap_single(greth->dev, dma_addr, pkt_len, DMA_TO_DEVICE);
+ 		greth->hw.hwif->txbd_ops.clear(&greth->hw, bdp);
+ 	}
+ map_error:
+@@ -792,7 +794,7 @@ static int greth_rx(struct net_device *dev, int limit)
+ 
+ 		} else {
+ 
+-			pkt_len = status & GRETH_BD_LEN;
++			pkt_len = greth->hw.hwif->rxbd_ops.get_pkt_len(&greth->hw, bdp);;
+ 
+ 			skb = napi_alloc_skb(&greth->napi, pkt_len);
+ 
+@@ -915,7 +917,7 @@ static int greth_rx_gbit(struct net_device *dev, int limit)
+ 
+ 			if (!dma_mapping_error(greth->dev, dma_addr)) {
+ 				/* Process the incoming frame. */
+-				pkt_len = status & GRETH_BD_LEN;
++				pkt_len = greth->hw.hwif->rxbd_ops.get_pkt_len(&greth->hw, bdp);
+ 
+ 				dma_unmap_single(greth->dev,
+ 						 greth->hw.hwif->rxbd_ops.get_addr(&greth->hw, bdp),
+-- 
+2.35.3
+

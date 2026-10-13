@@ -1,0 +1,118 @@
+From 9d7e7aec87a834fe48243c025101826fa1dba0c4 Mon Sep 17 00:00:00 2001
+From: Ludwig Rydberg <ludwig.rydberg@gaisler.com>
+Date: Fri, 5 Dec 2025 15:40:17 +0100
+Subject: [PATCH 082/103] net: greth: Add 64-bit DMA addressing support
+
+Enable 64-bit DMA addressing when the hardware supports it.
+
+Signed-off-by: Ludwig Rydberg <ludwig.rydberg@gaisler.com>
+---
+ drivers/net/ethernet/aeroflex/greth2.c     | 13 ++++++++++---
+ drivers/net/ethernet/aeroflex/greth_hw.h   |  2 ++
+ drivers/net/ethernet/aeroflex/greth_main.c | 18 ++++++++++++++++++
+ 3 files changed, 30 insertions(+), 3 deletions(-)
+
+diff --git a/drivers/net/ethernet/aeroflex/greth2.c b/drivers/net/ethernet/aeroflex/greth2.c
+index dd20a11c768c..27cb51a43ca6 100644
+--- a/drivers/net/ethernet/aeroflex/greth2.c
++++ b/drivers/net/ethernet/aeroflex/greth2.c
+@@ -158,7 +158,8 @@ static void greth2_txbd_set_base(struct greth_hw *self, dma_addr_t addr)
+ 	struct greth2_regs __iomem *regs =
+ 		(struct greth2_regs __iomem *)self->regs;
+ 
+-	GRETH_REGSAVE(regs->tx_desc_p_msb, 0);
++	if (self->hw_caps.use_64bit_dma)
++		GRETH_REGSAVE(regs->tx_desc_p_msb, upper_32_bits(addr));
+ 
+ 	GRETH_REGSAVE(regs->tx_desc_p_lsb, lower_32_bits(addr));
+ }
+@@ -168,7 +169,8 @@ static void greth2_rxbd_set_base(struct greth_hw *self, dma_addr_t addr)
+ 	struct greth2_regs __iomem *regs =
+ 		(struct greth2_regs __iomem *)self->regs;
+ 
+-	GRETH_REGSAVE(regs->rx_desc_p_msb, 0);
++	if (self->hw_caps.use_64bit_dma)
++		GRETH_REGSAVE(regs->rx_desc_p_msb, upper_32_bits(addr));
+ 
+ 	GRETH_REGSAVE(regs->rx_desc_p_lsb, lower_32_bits(addr));
+ }
+@@ -185,6 +187,9 @@ static dma_addr_t greth2_get_addr(struct greth_hw *self, void *desc)
+ 	struct greth2_bd *bdp = desc;
+ 	dma_addr_t dma_addr = 0;
+ 
++	if (self->hw_caps.use_64bit_dma)
++		dma_addr = ((u64)(greth_read_bd(&bdp->addr_msb)) << 32);
++
+ 	return dma_addr | greth_read_bd(&bdp->addr_lsb);
+ }
+ 
+@@ -192,7 +197,8 @@ static void greth2_set_addr(struct greth_hw *self, void *desc, dma_addr_t dma_ad
+ {
+ 	struct greth2_bd *bdp = desc;
+ 
+-	greth_write_bd(&bdp->addr_msb, 0);
++	if (self->hw_caps.use_64bit_dma)
++		greth_write_bd(&bdp->addr_msb, upper_32_bits(dma_addr));
+ 
+ 	greth_write_bd(&bdp->addr_lsb, lower_32_bits(dma_addr));
+ }
+@@ -381,6 +387,7 @@ static const struct greth_hwif greth2_hwif = {
+ 		.bd_desc_len = sizeof(struct greth2_bd),
+ 		.max_frame_sz = GRETH2_MAX_FRAME_SIZE,
+ 		.max_mtu = GRETH2_MAX_MTU,
++		.supports_64bit_dma = IS_ENABLED(CONFIG_ARCH_DMA_ADDR_T_64BIT),
+ 	},
+ 	.mac_ops = {
+ 		.set_hash_filter = greth2_set_hash_filter,
+diff --git a/drivers/net/ethernet/aeroflex/greth_hw.h b/drivers/net/ethernet/aeroflex/greth_hw.h
+index 6bee00e3ae8c..8bb66be09233 100644
+--- a/drivers/net/ethernet/aeroflex/greth_hw.h
++++ b/drivers/net/ethernet/aeroflex/greth_hw.h
+@@ -11,6 +11,7 @@ struct greth_hw_caps {
+ 	u8 mdio_int_en;
+ 	u8 have_edcl;
+ 	u8 have_ext_mdio;
++	u8 use_64bit_dma;
+ };
+ 
+ struct greth_hw_cfg {
+@@ -21,6 +22,7 @@ struct greth_hw_cfg {
+ 	u32 get_regs_len;
+ 	size_t max_frame_sz;
+ 	size_t max_mtu;
++	u32 supports_64bit_dma;
+ };
+ 
+ struct greth_hw_txbd_errors {
+diff --git a/drivers/net/ethernet/aeroflex/greth_main.c b/drivers/net/ethernet/aeroflex/greth_main.c
+index ec9c5bc1be56..5aa8858ff268 100644
+--- a/drivers/net/ethernet/aeroflex/greth_main.c
++++ b/drivers/net/ethernet/aeroflex/greth_main.c
+@@ -1619,6 +1619,24 @@ int greth_probe(struct platform_device *pdev, const struct greth_hwif *hwif)
+ 		goto error2;
+ 	}
+ 
++	/* Enable 64-bit addressing if hw supports it */
++	if (greth->hw.hwif->hw_cfg.supports_64bit_dma) {
++		err = dma_set_mask_and_coherent(greth->dev, DMA_BIT_MASK(64));
++		if (!err)
++			greth->hw.hw_caps.use_64bit_dma = 1;
++		else
++			err = dma_set_mask_and_coherent(greth->dev,
++							DMA_BIT_MASK(32));
++	} else {
++		err = dma_set_mask_and_coherent(greth->dev, DMA_BIT_MASK(32));
++	}
++
++	if (err) {
++		if (netif_msg_probe(greth))
++			dev_err(greth->dev, "failed to setup DMA addressing\n");
++		goto error2;
++	}
++
+ 	/* Allocate a DMA pool from which the coherent memory for the
+ 	 * RX/TX descriptor rings will be allocated from.
+ 	 */
+-- 
+2.35.3
+

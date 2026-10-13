@@ -1,0 +1,30 @@
+From 9b000967fdf1e1aa1b9dfb5e6e0b5c3c92aa7f2d Mon Sep 17 00:00:00 2001
+From: Ludwig Rydberg <ludwig.rydberg@gaisler.com>
+Date: Fri, 19 Sep 2025 23:40:17 +0200
+Subject: [PATCH 075/103] net: greth: Align address of tx/rx descriptor tables
+ to 1024
+
+According to the documentation of the GRETH_GBIT core the
+address for the transmitter & receiver descriptor pointer
+must be aligned to a 1 kB boundary.
+
+Signed-off-by: Ludwig Rydberg <ludwig.rydberg@gaisler.com>
+---
+ drivers/net/ethernet/aeroflex/greth_gbit.c | 1 +
+ 1 file changed, 1 insertion(+)
+
+diff --git a/drivers/net/ethernet/aeroflex/greth_gbit.c b/drivers/net/ethernet/aeroflex/greth_gbit.c
+index 648113f7f717..97cabe793029 100644
+--- a/drivers/net/ethernet/aeroflex/greth_gbit.c
++++ b/drivers/net/ethernet/aeroflex/greth_gbit.c
+@@ -236,6 +236,7 @@ static const struct greth_hwif greth_gbit_hwif = {
+ 	.hw_cfg = {
+ 		.desc_ring_sz_bytes = 1024,
+ 		.bd_desc_len = sizeof(struct greth_gbit_bd),
++		.dma_alignment = 1024,
+ 	},
+ 	.txbd_ops = {
+ 		.set_bd_base = greth_gbit_set_txbd_base,
+-- 
+2.35.3
+

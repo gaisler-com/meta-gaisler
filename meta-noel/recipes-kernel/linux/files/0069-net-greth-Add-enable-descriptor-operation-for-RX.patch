@@ -1,0 +1,123 @@
+From 80b3e62eb850407507e20e4412d8c5a28f0f1916 Mon Sep 17 00:00:00 2001
+From: Ludwig Rydberg <ludwig.rydberg@gaisler.com>
+Date: Tue, 9 Dec 2025 20:21:11 +0100
+Subject: [PATCH 069/103] net: greth: Add enable() descriptor operation for RX
+
+Let the common code use the enable() of the hwif when
+setting up a RX buffer descriptor for reception.
+
+Signed-off-by: Ludwig Rydberg <ludwig.rydberg@gaisler.com>
+---
+ drivers/net/ethernet/aeroflex/greth_gbit.c | 12 ++++++++++++
+ drivers/net/ethernet/aeroflex/greth_hw.h   |  1 +
+ drivers/net/ethernet/aeroflex/greth_main.c | 22 ++++++----------------
+ 3 files changed, 19 insertions(+), 16 deletions(-)
+
+diff --git a/drivers/net/ethernet/aeroflex/greth_gbit.c b/drivers/net/ethernet/aeroflex/greth_gbit.c
+index 7def1b860815..3cc5eb81228d 100644
+--- a/drivers/net/ethernet/aeroflex/greth_gbit.c
++++ b/drivers/net/ethernet/aeroflex/greth_gbit.c
+@@ -178,6 +178,17 @@ static void greth_gbit_txbd_enable(struct greth_hw *self, void *desc,
+ 	greth_write_bd(&bdp->stat, status);
+ }
+ 
++static void greth_gbit_rxbd_enable(struct greth_hw *self, void *desc, bool wrap)
++{
++	u32 status = GRETH_BD_EN | GRETH_BD_IE;
++	struct greth_bd *bdp = desc;
++
++	if (wrap)
++		status |= GRETH_BD_WR;
++
++	greth_write_bd(&bdp->stat, status);
++}
++
+ static const struct greth_hwif greth_gbit_hwif = {
+ 	.hw_caps_init = greth_gbit_hw_caps_init,
+ 	.hw_cfg = {
+@@ -205,6 +216,7 @@ static const struct greth_hwif greth_gbit_hwif = {
+ 		.get_pkt_len = greth_gbit_get_pkt_len,
+ 		.is_hw_checksummed = greth_gbit_rxbd_is_hw_checksummed,
+ 		.get_errors = greth_gbit_rxbd_get_errors,
++		.enable = greth_gbit_rxbd_enable,
+ 	},
+ };
+ 
+diff --git a/drivers/net/ethernet/aeroflex/greth_hw.h b/drivers/net/ethernet/aeroflex/greth_hw.h
+index 0af210bc8e90..9992f14ca5cd 100644
+--- a/drivers/net/ethernet/aeroflex/greth_hw.h
++++ b/drivers/net/ethernet/aeroflex/greth_hw.h
+@@ -62,6 +62,7 @@ struct greth_rxbd_ops {
+ 	bool (*is_hw_checksummed)(struct greth_hw *self, u32 status);
+ 	bool (*get_errors)(struct greth_hw *self, u32 status,
+ 			   struct greth_hw_rxbd_errors *errors);
++	void (*enable)(struct greth_hw *self, void *desc, bool wrap);
+ };
+ 
+ struct greth_hwif {
+diff --git a/drivers/net/ethernet/aeroflex/greth_main.c b/drivers/net/ethernet/aeroflex/greth_main.c
+index 1a41da2f0fc9..76749dcc42ac 100644
+--- a/drivers/net/ethernet/aeroflex/greth_main.c
++++ b/drivers/net/ethernet/aeroflex/greth_main.c
+@@ -257,7 +257,8 @@ static int greth_init_rings(struct greth_private *greth)
+ 			}
+ 			greth->rx_skbuff[i] = skb;
+ 			greth->hw.hwif->rxbd_ops.set_addr(&greth->hw, &rx_bd[i], dma_addr);
+-			greth_write_bd(&rx_bd[i].stat, GRETH_BD_EN | GRETH_BD_IE);
++			greth->hw.hwif->rxbd_ops.enable(&greth->hw, &rx_bd[i],
++							i == GRETH_RXBD_NUM - 1);
+ 		}
+ 
+ 	} else {
+@@ -284,7 +285,8 @@ static int greth_init_rings(struct greth_private *greth)
+ 				goto cleanup;
+ 			}
+ 			greth->hw.hwif->rxbd_ops.set_addr(&greth->hw, &rx_bd[i], dma_addr);
+-			greth_write_bd(&rx_bd[i].stat, GRETH_BD_EN | GRETH_BD_IE);
++			greth->hw.hwif->rxbd_ops.enable(&greth->hw, &rx_bd[i],
++							i == GRETH_RXBD_NUM - 1);
+ 		}
+ 		for (i = 0; i < GRETH_TXBD_NUM; i++) {
+ 
+@@ -310,8 +312,6 @@ static int greth_init_rings(struct greth_private *greth)
+ 			greth->hw.hwif->txbd_ops.clear(&greth->hw, &tx_bd[i]);
+ 		}
+ 	}
+-	greth_write_bd(&rx_bd[GRETH_RXBD_NUM - 1].stat,
+-		       greth_read_bd(&rx_bd[GRETH_RXBD_NUM - 1].stat) | GRETH_BD_WR);
+ 
+ 	/* Initialize pointers. */
+ 	greth->rx_cur = 0;
+@@ -823,13 +823,8 @@ static int greth_rx(struct net_device *dev, int limit)
+ 			}
+ 		}
+ 
+-		status = GRETH_BD_EN | GRETH_BD_IE;
+-		if (greth->rx_cur == GRETH_RXBD_NUM_MASK) {
+-			status |= GRETH_BD_WR;
+-		}
+-
+ 		wmb();
+-		greth_write_bd(&bdp->stat, status);
++		greth->hw.hwif->rxbd_ops.enable(&greth->hw, bdp, greth->rx_cur == GRETH_RXBD_NUM_MASK);
+ 
+ 		dma_sync_single_for_device(greth->dev, dma_addr, MAX_FRAME_SIZE, DMA_FROM_DEVICE);
+ 
+@@ -953,13 +948,8 @@ static int greth_rx_gbit(struct net_device *dev, int limit)
+ 			dev->stats.rx_dropped++;
+ 		}
+ 
+-		status = GRETH_BD_EN | GRETH_BD_IE;
+-		if (greth->rx_cur == GRETH_RXBD_NUM_MASK) {
+-			status |= GRETH_BD_WR;
+-		}
+-
+ 		wmb();
+-		greth_write_bd(&bdp->stat, status);
++		greth->hw.hwif->rxbd_ops.enable(&greth->hw, bdp, greth->rx_cur == GRETH_RXBD_NUM_MASK);
+ 		spin_lock_irqsave(&greth->devlock, flags);
+ 		greth_enable_rx(greth);
+ 		spin_unlock_irqrestore(&greth->devlock, flags);
+-- 
+2.35.3
+

@@ -1,0 +1,33 @@
+From 7f0aa8e4ed46e4356a332e9e567cbc018dade311 Mon Sep 17 00:00:00 2001
+From: Ludwig Rydberg <ludwig.rydberg@gaisler.com>
+Date: Wed, 27 Nov 2024 15:07:24 +0100
+Subject: [PATCH 013/103] apbuart: Add clock gate handling
+
+Ensure that the clock is managed/enabled if the device has defined
+one or more clock gates.
+
+Signed-off-by: Ludwig Rydberg <ludwig.rydberg@gaisler.com>
+---
+ drivers/tty/serial/apbuart.c | 6 ++++++
+ 1 file changed, 6 insertions(+)
+
+diff --git a/drivers/tty/serial/apbuart.c b/drivers/tty/serial/apbuart.c
+index 4518d28d90b4..867a4aa3b9eb 100644
+--- a/drivers/tty/serial/apbuart.c
++++ b/drivers/tty/serial/apbuart.c
+@@ -556,6 +556,12 @@ static int apbuart_probe(struct platform_device *op)
+ 	if (!freq_hz)
+ 		return -ENODEV;
+ 
++	/* Enable clock gate (ignore if it does not exist)  */
++	clk = devm_clk_get_optional_enabled(&op->dev, "gate");
++	if (IS_ERR(clk))
++		return dev_err_probe(&op->dev, PTR_ERR(clk),
++				     "failed to enable clk.\n");
++
+ 	line = of_alias_get_id(np, "serial");
+ 	if (line < 0)
+ 		line = find_first_zero_bit(apbuart_ports_in_use, UART_NR);
+-- 
+2.35.3
+

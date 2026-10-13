@@ -1,0 +1,61 @@
+From c765554d99a34e0560226d0e5ede1d07acfe6ab9 Mon Sep 17 00:00:00 2001
+From: Ludwig Rydberg <ludwig.rydberg@gaisler.com>
+Date: Wed, 15 Oct 2025 09:07:31 +0200
+Subject: [PATCH 081/103] net: greth: Fail probe on MDIO configuration mismatch
+
+Fail probe if the GRETH hardware does not support MDIO functions.
+The GRETH2 core have the possibility to be configured with a parameter
+which disables all MDIO related functions.
+In this situation it is expected that an external PHY binding is
+provided.
+
+Signed-off-by: Ludwig Rydberg <ludwig.rydberg@gaisler.com>
+---
+ drivers/net/ethernet/aeroflex/greth2.c     | 1 +
+ drivers/net/ethernet/aeroflex/greth_hw.h   | 1 +
+ drivers/net/ethernet/aeroflex/greth_main.c | 4 +++-
+ 3 files changed, 5 insertions(+), 1 deletion(-)
+
+diff --git a/drivers/net/ethernet/aeroflex/greth2.c b/drivers/net/ethernet/aeroflex/greth2.c
+index e03ea1e2f35b..dd20a11c768c 100644
+--- a/drivers/net/ethernet/aeroflex/greth2.c
++++ b/drivers/net/ethernet/aeroflex/greth2.c
+@@ -225,6 +225,7 @@ static int greth2_hw_caps_init(struct greth_hw *self)
+ 	hw_caps->mdio_int_en = val & GRETH2_CAP_ME ? 1 : 0;
+ 	hw_caps->multicast = val & GRETH2_CAP_MC ? 1 : 0;
+ 	hw_caps->gbit_mac = 1;
++	hw_caps->have_ext_mdio = val & GRETH2_CAP_EM ? 1 : 0;
+ 
+ 	/* Clear TX/RX base */
+ 	GRETH_REGSAVE(regs->tx_desc_p_msb, 0);
+diff --git a/drivers/net/ethernet/aeroflex/greth_hw.h b/drivers/net/ethernet/aeroflex/greth_hw.h
+index fa766b528b8a..6bee00e3ae8c 100644
+--- a/drivers/net/ethernet/aeroflex/greth_hw.h
++++ b/drivers/net/ethernet/aeroflex/greth_hw.h
+@@ -10,6 +10,7 @@ struct greth_hw_caps {
+ 	u8 gbit_mac;
+ 	u8 mdio_int_en;
+ 	u8 have_edcl;
++	u8 have_ext_mdio;
+ };
+ 
+ struct greth_hw_cfg {
+diff --git a/drivers/net/ethernet/aeroflex/greth_main.c b/drivers/net/ethernet/aeroflex/greth_main.c
+index 4884c9679ffa..ec9c5bc1be56 100644
+--- a/drivers/net/ethernet/aeroflex/greth_main.c
++++ b/drivers/net/ethernet/aeroflex/greth_main.c
+@@ -1608,8 +1608,10 @@ int greth_probe(struct platform_device *pdev, const struct greth_hwif *hwif)
+ 		err = greth_fixed_link_init(greth);
+ 	else if (fwnode_property_present(dev_fwnode(greth->dev), "phy-handle"))
+ 		err = greth_external_mdio_init(greth);
+-	else
++	else if (!hw_caps->have_ext_mdio)
+ 		err = greth_mdio_init(greth);
++	else
++		err = -EINVAL;
+ 
+ 	if (err) {
+ 		if (netif_msg_probe(greth))
+-- 
+2.35.3
+

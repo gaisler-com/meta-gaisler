@@ -1,0 +1,29 @@
+From 103eecf38f642c8ac55b0fc3686c27547f3e8ee1 Mon Sep 17 00:00:00 2001
+From: Ludwig Rydberg <ludwig.rydberg@gaisler.com>
+Date: Fri, 29 Nov 2024 15:26:15 +0100
+Subject: [PATCH 009/103] watchdog: grwatchdog: Remove dependency on SPARC32
+
+Remove the depenedency on SPARC32 from the Kconfig to allow the driver
+to be used on other archs.
+
+Signed-off-by: Ludwig Rydberg <ludwig.rydberg@gaisler.com>
+---
+ drivers/watchdog/Kconfig | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
+
+diff --git a/drivers/watchdog/Kconfig b/drivers/watchdog/Kconfig
+index c2048a84a393..c305b47f38be 100644
+--- a/drivers/watchdog/Kconfig
++++ b/drivers/watchdog/Kconfig
+@@ -2137,7 +2137,7 @@ config SH_WDT
+ 
+ config GRWATCHDOG_WDT
+ 	bool "Frontgrade Gaisler GRWATCHDOG Watchdog"
+-	depends on OF && SPARC32
++	depends on OF
+ 	select REGMAP_MMIO
+ 	select WATCHDOG_CORE
+ 	help
+-- 
+2.35.3
+

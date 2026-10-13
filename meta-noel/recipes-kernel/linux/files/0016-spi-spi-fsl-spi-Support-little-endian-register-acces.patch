@@ -1,0 +1,91 @@
+From eecdb62a68875e442982775ad7bfdd7acd995f92 Mon Sep 17 00:00:00 2001
+From: Ludwig Rydberg <ludwig.rydberg@gaisler.com>
+Date: Fri, 22 Nov 2024 11:47:10 +0100
+Subject: [PATCH 016/103] spi: spi-fsl-spi: Support little-endian register
+ access for GRLIB port
+
+Use register accesses matched to the endianness of the kernel binary (i.e
+io{read|write}32be for big-endian and {read|write}l for little-endian) for
+the GRLIB port of the SPI controller. When CONFIG_FSL_SOC is defined the
+driver will be forced to use io{read|write}32be for now.
+
+Signed-off-by: Ludwig Rydberg <ludwig.rydberg@gaisler.com>
+---
+ drivers/spi/spi-fsl-lib.h | 14 ++++++++++----
+ drivers/spi/spi-fsl-spi.c |  2 +-
+ drivers/spi/spi-fsl-spi.h | 16 ++++++++--------
+ 3 files changed, 19 insertions(+), 13 deletions(-)
+
+diff --git a/drivers/spi/spi-fsl-lib.h b/drivers/spi/spi-fsl-lib.h
+index 50a07f984b23..fdf968207689 100644
+--- a/drivers/spi/spi-fsl-lib.h
++++ b/drivers/spi/spi-fsl-lib.h
+@@ -79,14 +79,20 @@ struct spi_mpc8xxx_cs {
+ 	u32 hw_mode;		/* Holds HW mode register settings */
+ };
+ 
+-static inline void mpc8xxx_spi_write_reg(__be32 __iomem *reg, u32 val)
++static inline void mpc8xxx_spi_write_reg(void __iomem *reg, u32 val)
+ {
+-	iowrite32be(val, reg);
++	if (IS_ENABLED(CONFIG_FSL_SOC) || IS_ENABLED(CONFIG_CPU_BIG_ENDIAN))
++		iowrite32be(val, reg);
++	else
++		writel(val, reg);
+ }
+ 
+-static inline u32 mpc8xxx_spi_read_reg(__be32 __iomem *reg)
++static inline u32 mpc8xxx_spi_read_reg(void __iomem *reg)
+ {
+-	return ioread32be(reg);
++	if (IS_ENABLED(CONFIG_FSL_SOC) || IS_ENABLED(CONFIG_CPU_BIG_ENDIAN))
++		return ioread32be(reg);
++	else
++		return readl(reg);
+ }
+ 
+ struct mpc8xxx_spi_probe_info {
+diff --git a/drivers/spi/spi-fsl-spi.c b/drivers/spi/spi-fsl-spi.c
+index 856a4a9def66..b5f1b2d45cd4 100644
+--- a/drivers/spi/spi-fsl-spi.c
++++ b/drivers/spi/spi-fsl-spi.c
+@@ -91,7 +91,7 @@ static void fsl_spi_change_mode(struct spi_device *spi)
+ 	struct mpc8xxx_spi *mspi = spi_controller_get_devdata(spi->controller);
+ 	struct spi_mpc8xxx_cs *cs = spi->controller_state;
+ 	struct fsl_spi_reg __iomem *reg_base = mspi->reg_base;
+-	__be32 __iomem *mode = &reg_base->mode;
++	void __iomem *mode = &reg_base->mode;
+ 	unsigned long flags;
+ 
+ 	if (cs->hw_mode == mpc8xxx_spi_read_reg(mode))
+diff --git a/drivers/spi/spi-fsl-spi.h b/drivers/spi/spi-fsl-spi.h
+index fd8a5bef034a..abcb0e7ef1cc 100644
+--- a/drivers/spi/spi-fsl-spi.h
++++ b/drivers/spi/spi-fsl-spi.h
+@@ -21,15 +21,15 @@
+ 
+ /* SPI Controller registers */
+ struct fsl_spi_reg {
+-	__be32 cap; /* TYPE_GRLIB specific */
++	u32 cap; /* TYPE_GRLIB specific */
+ 	u8 res1[0x1C];
+-	__be32 mode;
+-	__be32 event;
+-	__be32 mask;
+-	__be32 command;
+-	__be32 transmit;
+-	__be32 receive;
+-	__be32 slvsel; /* TYPE_GRLIB specific */
++	u32 mode;
++	u32 event;
++	u32 mask;
++	u32 command;
++	u32 transmit;
++	u32 receive;
++	u32 slvsel; /* TYPE_GRLIB specific */
+ };
+ 
+ /* SPI Controller mode register definitions */
+-- 
+2.35.3
+

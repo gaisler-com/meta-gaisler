@@ -1,0 +1,53 @@
+From 3a393cbb0f72ebd2b797765205d42c64b5694d5c Mon Sep 17 00:00:00 2001
+From: Ludwig Rydberg <ludwig.rydberg@gaisler.com>
+Date: Fri, 2 May 2025 09:53:49 +0200
+Subject: [PATCH 032/103] net: greth: return -ENODEV on MDIO link failure
+
+Check for the GRETH_MII_LINKFAIL bit in greth_mdio_{read|write}() and
+return -ENODEV if set. This prevents reading invalid data when the PHY
+is absent or unresponsive.
+
+Signed-off-by: Ludwig Rydberg <ludwig.rydberg@gaisler.com>
+---
+ drivers/net/ethernet/aeroflex/greth.c | 5 +++++
+ drivers/net/ethernet/aeroflex/greth.h | 1 +
+ 2 files changed, 6 insertions(+)
+
+diff --git a/drivers/net/ethernet/aeroflex/greth.c b/drivers/net/ethernet/aeroflex/greth.c
+index 17f0cf138e2f..be55ec3f71b5 100644
+--- a/drivers/net/ethernet/aeroflex/greth.c
++++ b/drivers/net/ethernet/aeroflex/greth.c
+@@ -1186,6 +1186,8 @@ static int greth_mdio_read(struct mii_bus *bus, int phy, int reg)
+ 		return -EBUSY;
+ 
+ 	if (!(GRETH_REGLOAD(greth->regs->mdio) & GRETH_MII_NVALID)) {
++		if (GRETH_REGLOAD(greth->regs->mdio) & GRETH_MII_LINKFAIL)
++			return -ENODEV;
+ 		data = (GRETH_REGLOAD(greth->regs->mdio) >> 16) & 0xFFFF;
+ 		return data;
+ 
+@@ -1210,6 +1212,9 @@ static int greth_mdio_write(struct mii_bus *bus, int phy, int reg, u16 val)
+ 	if (!wait_for_mdio(greth))
+ 		return -EBUSY;
+ 
++	if (GRETH_REGLOAD(greth->regs->mdio) & GRETH_MII_LINKFAIL)
++		return -ENODEV;
++
+ 	return 0;
+ }
+ 
+diff --git a/drivers/net/ethernet/aeroflex/greth.h b/drivers/net/ethernet/aeroflex/greth.h
+index 9929d0e31120..278e5fa60693 100644
+--- a/drivers/net/ethernet/aeroflex/greth.h
++++ b/drivers/net/ethernet/aeroflex/greth.h
+@@ -6,6 +6,7 @@
+ 
+ /* Register bits and masks */
+ #define GRETH_RESET 0x40
++#define GRETH_MII_LINKFAIL 0x4
+ #define GRETH_MII_BUSY 0x8
+ #define GRETH_MII_NVALID 0x10
+ 
+-- 
+2.35.3
+

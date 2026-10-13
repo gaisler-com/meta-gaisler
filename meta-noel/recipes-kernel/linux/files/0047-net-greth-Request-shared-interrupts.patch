@@ -1,0 +1,32 @@
+From f334bcdc300ae2a556f28cbde5c10e3c6d7e1665 Mon Sep 17 00:00:00 2001
+From: Ludwig Rydberg <ludwig.rydberg@gaisler.com>
+Date: Thu, 9 Oct 2025 12:31:53 +0200
+Subject: [PATCH 047/103] net: greth: Request shared interrupts
+
+Request shared interrupts when setting up the interrupt handler to
+allow multiple GRETH devices to share interrupt line.
+
+The interrupt handler is already prepared and will only handle an
+interrupt of the corresponding device.
+
+Signed-off-by: Ludwig Rydberg <ludwig.rydberg@gaisler.com>
+---
+ drivers/net/ethernet/aeroflex/greth.c | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
+
+diff --git a/drivers/net/ethernet/aeroflex/greth.c b/drivers/net/ethernet/aeroflex/greth.c
+index e994770175ea..c2146bec39b4 100644
+--- a/drivers/net/ethernet/aeroflex/greth.c
++++ b/drivers/net/ethernet/aeroflex/greth.c
+@@ -351,7 +351,7 @@ static int greth_open(struct net_device *dev)
+ 		return err;
+ 	}
+ 
+-	err = request_irq(greth->irq, greth_interrupt, 0, "eth", (void *) dev);
++	err = request_irq(greth->irq, greth_interrupt, IRQF_SHARED, "eth", (void *)dev);
+ 	if (err) {
+ 		if (netif_msg_ifup(greth))
+ 			dev_err(&dev->dev, "Could not allocate interrupt %d\n", dev->irq);
+-- 
+2.35.3
+

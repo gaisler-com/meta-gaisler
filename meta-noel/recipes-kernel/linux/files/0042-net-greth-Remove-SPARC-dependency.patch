@@ -1,0 +1,28 @@
+From c581f8ea2ecfd45d625e86095ec1bd4976a46097 Mon Sep 17 00:00:00 2001
+From: Ludwig Rydberg <ludwig.rydberg@gaisler.com>
+Date: Mon, 29 Sep 2025 10:16:20 +0200
+Subject: [PATCH 042/103] net: greth: Remove SPARC dependency
+
+Remove the SPARC dependency to allow the GRETH driver to be
+used on NOEL (riscv) based systems.
+
+Signed-off-by: Ludwig Rydberg <ludwig.rydberg@gaisler.com>
+---
+ drivers/net/ethernet/aeroflex/Kconfig | 1 -
+ 1 file changed, 1 deletion(-)
+
+diff --git a/drivers/net/ethernet/aeroflex/Kconfig b/drivers/net/ethernet/aeroflex/Kconfig
+index ea4be67f787b..f61e75e57b0a 100644
+--- a/drivers/net/ethernet/aeroflex/Kconfig
++++ b/drivers/net/ethernet/aeroflex/Kconfig
+@@ -5,7 +5,6 @@
+ 
+ config GRETH
+ 	tristate "Aeroflex Gaisler GRETH Ethernet MAC support"
+-	depends on SPARC
+ 	select PHYLIB
+ 	select CRC32
+ 	help
+-- 
+2.35.3
+

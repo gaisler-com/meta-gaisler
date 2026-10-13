@@ -1,0 +1,62 @@
+From 713127820e893eacbb9c64c34566a869fd402e46 Mon Sep 17 00:00:00 2001
+From: Ludwig Rydberg <ludwig.rydberg@gaisler.com>
+Date: Thu, 13 Feb 2025 20:10:49 +0100
+Subject: [PATCH 037/103] net: greth: Switch to device_property_(*)
+
+Make driver more generic by using device property API's
+when reading firmware bindings.
+
+Signed-off-by: Ludwig Rydberg <ludwig.rydberg@gaisler.com>
+---
+ drivers/net/ethernet/aeroflex/greth.c | 9 ++++-----
+ 1 file changed, 4 insertions(+), 5 deletions(-)
+
+diff --git a/drivers/net/ethernet/aeroflex/greth.c b/drivers/net/ethernet/aeroflex/greth.c
+index 51b653c96121..4edeca37952a 100644
+--- a/drivers/net/ethernet/aeroflex/greth.c
++++ b/drivers/net/ethernet/aeroflex/greth.c
+@@ -29,13 +29,13 @@
+ #include <linux/io.h>
+ #include <linux/crc32.h>
+ #include <linux/mii.h>
+-#include <linux/of.h>
+-#include <linux/of_net.h>
+ #include <linux/platform_device.h>
+ #include <linux/slab.h>
+ #include <asm/cacheflush.h>
+ #include <asm/byteorder.h>
+ #include <linux/clk.h>
++#include <linux/property.h>
++#include <linux/mod_devicetable.h>
+ 
+ #ifdef CONFIG_SPARC
+ #include <asm/idprom.h>
+@@ -1371,7 +1371,6 @@ static int greth_mdio_init(struct greth_private *greth)
+ /* Initialize the GRETH MAC */
+ static int greth_of_probe(struct platform_device *ofdev)
+ {
+-	struct device_node *np = ofdev->dev.of_node;
+ 	struct net_device *dev;
+ 	struct greth_private *greth;
+ 	struct greth_regs *regs;
+@@ -1476,7 +1475,7 @@ static int greth_of_probe(struct platform_device *ofdev)
+ 	/* Check if MAC can handle MDIO interrupts */
+ 	greth->mdio_int_en = (tmp >> 26) & 1;
+ 
+-	if (!of_property_read_u32(np, "fixed-phy-addr", &fixed_phy_addr))
++	if (!device_property_read_u32(greth->dev, "fixed-phy-addr", &fixed_phy_addr))
+ 		greth->fixed_phy_addr = fixed_phy_addr;
+ 	else
+ 		greth->fixed_phy_addr = -1;
+@@ -1512,7 +1511,7 @@ static int greth_of_probe(struct platform_device *ofdev)
+ 			break;
+ 	}
+ 	if (i == 6) {
+-		err = of_get_mac_address(ofdev->dev.of_node, addr);
++		err = device_get_mac_address(greth->dev, addr);
+ 		if (!err) {
+ 			for (i = 0; i < 6; i++)
+ 				macaddr[i] = (unsigned int) addr[i];
+-- 
+2.35.3
+

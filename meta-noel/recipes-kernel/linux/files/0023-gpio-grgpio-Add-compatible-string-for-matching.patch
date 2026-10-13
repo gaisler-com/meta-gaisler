@@ -1,0 +1,28 @@
+From f26ed4be55f4d86f974406c093927e0c9a3cea1a Mon Sep 17 00:00:00 2001
+From: Ludwig Rydberg <ludwig.rydberg@gaisler.com>
+Date: Mon, 19 May 2025 15:01:37 +0200
+Subject: [PATCH 023/103] gpio: grgpio: Add compatible string for matching
+
+Add compatible string to allow matching a device using the compatible
+instead of using the name.
+
+Signed-off-by: Ludwig Rydberg <ludwig.rydberg@gaisler.com>
+---
+ drivers/gpio/gpio-grgpio.c | 1 +
+ 1 file changed, 1 insertion(+)
+
+diff --git a/drivers/gpio/gpio-grgpio.c b/drivers/gpio/gpio-grgpio.c
+index 5881d0e0653c..a9d1f5abe905 100644
+--- a/drivers/gpio/gpio-grgpio.c
++++ b/drivers/gpio/gpio-grgpio.c
+@@ -450,6 +450,7 @@ static int grgpio_probe(struct platform_device *ofdev)
+ static const struct of_device_id grgpio_match[] = {
+ 	{.name = "GAISLER_GPIO"},
+ 	{.name = "01_01a"},
++	{.compatible = "gaisler,grgpio"},
+ 	{},
+ };
+ 
+-- 
+2.35.3
+

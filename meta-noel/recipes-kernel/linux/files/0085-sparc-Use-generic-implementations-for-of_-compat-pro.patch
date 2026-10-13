@@ -1,0 +1,46 @@
+From 6f719db617548a5602b5d7f49db4e35ad0535e31 Mon Sep 17 00:00:00 2001
+From: Ludwig Rydberg <ludwig.rydberg@gaisler.com>
+Date: Fri, 21 Nov 2025 13:46:06 +0100
+Subject: [PATCH 085/103] sparc: Use generic implementations for
+ of_{compat|prop|node}_cmp
+
+Drop sparc specific handling of of_{compat|prop|node}_cmp as there
+are no known reasons to keep it.
+
+of_compat_cmp:
+  Drop prefix-matching, ie "vendor,foo2" no longer matches
+  "vendor,foo". Instead comparisons are now full-length and
+  case-insensitive.
+
+of_prop_cmp:
+  Property strings are now case-sensitive.
+
+of_node_cmp:
+  Node names are now case-insensitive.
+
+Without this fix, a provided compatible = "gaisler,greth2" will
+match "gaisler,greth" and cause the wrong driver to bind.
+
+Signed-off-by: Ludwig Rydberg <ludwig.rydberg@gaisler.com>
+---
+ arch/sparc/include/asm/prom.h | 4 ----
+ 1 file changed, 4 deletions(-)
+
+diff --git a/arch/sparc/include/asm/prom.h b/arch/sparc/include/asm/prom.h
+index 8184575b1336..671fa7de04ff 100644
+--- a/arch/sparc/include/asm/prom.h
++++ b/arch/sparc/include/asm/prom.h
+@@ -21,10 +21,6 @@
+ #include <linux/irqdomain.h>
+ #include <linux/spinlock.h>
+ 
+-#define of_compat_cmp(s1, s2, l)	strncmp((s1), (s2), (l))
+-#define of_prop_cmp(s1, s2)		strcasecmp((s1), (s2))
+-#define of_node_cmp(s1, s2)		strcmp((s1), (s2))
+-
+ extern raw_spinlock_t devtree_lock;
+ 
+ struct of_irq_controller {
+-- 
+2.35.3
+

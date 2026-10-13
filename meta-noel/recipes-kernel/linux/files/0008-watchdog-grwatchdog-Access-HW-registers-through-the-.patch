@@ -1,0 +1,234 @@
+From 2d5caa32325247265c33a66099da60c803e0ada0 Mon Sep 17 00:00:00 2001
+From: Ludwig Rydberg <ludwig.rydberg@gaisler.com>
+Date: Thu, 21 Nov 2024 09:55:00 +0100
+Subject: [PATCH 008/103] watchdog: grwatchdog: Access HW registers through the
+ generic regmap interface
+
+By letting the driver access HW registers through the generic regmap
+interface the driver supports little, native or big-endian register
+access. The selected method can be configured through the device tree.
+Big-endian targets should add a "big-endian" or "native-endian" property
+in the device node as the driver otherwise will assume little-endian.
+
+Signed-off-by: Ludwig Rydberg <ludwig.rydberg@gaisler.com>
+---
+ drivers/watchdog/Kconfig          |   1 +
+ drivers/watchdog/grwatchdog_wdt.c | 121 +++++++++++++++++++-----------
+ 2 files changed, 77 insertions(+), 45 deletions(-)
+
+diff --git a/drivers/watchdog/Kconfig b/drivers/watchdog/Kconfig
+index ff2d2955165b..c2048a84a393 100644
+--- a/drivers/watchdog/Kconfig
++++ b/drivers/watchdog/Kconfig
+@@ -2138,6 +2138,7 @@ config SH_WDT
+ config GRWATCHDOG_WDT
+ 	bool "Frontgrade Gaisler GRWATCHDOG Watchdog"
+ 	depends on OF && SPARC32
++	select REGMAP_MMIO
+ 	select WATCHDOG_CORE
+ 	help
+ 	  Support for the GRWATCHDOG watchdog timer.
+diff --git a/drivers/watchdog/grwatchdog_wdt.c b/drivers/watchdog/grwatchdog_wdt.c
+index dcfdcacc1f1f..c4f8a10b7d64 100644
+--- a/drivers/watchdog/grwatchdog_wdt.c
++++ b/drivers/watchdog/grwatchdog_wdt.c
+@@ -18,28 +18,50 @@
+ #include <linux/of_address.h>
+ #include <linux/of_irq.h>
+ #include <linux/platform_device.h>
++#include <linux/regmap.h>
+ #include <linux/watchdog.h>
+ 
+ #define DRV_NAME "grwatchdog"
+ #define DEFAULT_TIMEOUT 30
+ #define GRWATCHDOG_IDENTITY "GRWATCHDOG Watchdog"
+-#define GRWATCHDOG_CHAL_RESP_BITMASK GENMASK(7, 0)
+-#define GRWATCHDOG_TRIGGERED BIT(9)
+-#define GRWATCHDOG_IRQ_EN BIT(0)
++
++/* Register definitions */
++#define GRWDT_REG_CONF 0x00 /* Hardware configuration register */
++#define GRWDT_REG_CTRL 0x04 /* Control register */
++#define GRWDT_REG_STAT 0x08 /* Status register */
++#define GRWDT_REG_RESP 0x0C /* Response register */
++
++#define GRWDT_STAT_TRIGGERED BIT(9)
++#define GRWDT_CTRL_IRQEN BIT(0)
++
+ #define to_grwatchdog_wdt(_wdog) \
+ 	container_of(_wdog, struct grwatchdog_wdt, wdog)
+ 
+-struct grwatchdog_wdt_registers {
+-	u32 conf;	/* 0x00 */
+-	u32 ctrl;	/* 0x04 */
+-	u32 status;	/* 0x08 */
+-	u32 resp;	/* 0x0C */
+-};
+-
+ struct grwatchdog_wdt {
+ 	struct watchdog_device  wdog;
+ 	struct device           *dev;
+-	struct grwatchdog_wdt_registers __iomem *regs;
++	struct regmap           *regmap;
++	struct regmap_field	*field_chal;
++	struct regmap_field	*field_resp;
++};
++
++struct grwatchdog_wdt_reg_info {
++	struct reg_field field_chal;
++	struct reg_field field_resp;
++};
++
++static const struct regmap_config grwatchdog_wdt_regmap_cfg = {
++	.name = "grwatchdog",
++	.reg_bits = 32,
++	.val_bits = 32,
++	.reg_stride = 4,
++	.max_register = 0x0C,
++	.fast_io = true,
++};
++
++static const struct grwatchdog_wdt_reg_info grwatchdog_wdt_reg_info = {
++	.field_chal = REG_FIELD(GRWDT_REG_STAT, 0, 7),
++	.field_resp = REG_FIELD(GRWDT_REG_RESP, 0, 7),
+ };
+ 
+ static struct watchdog_info grwatchdog_wdt_info = {
+@@ -54,55 +76,45 @@ static struct watchdog_info grwatchdog_wdt_pretimeout_info = {
+ 	.identity	= GRWATCHDOG_IDENTITY,
+ };
+ 
+-static inline u32 grwatchdog_wdt_read_reg(u32 __iomem *reg)
+-{
+-	return ioread32be(reg);
+-}
+-
+-static inline void grwatchdog_wdt_write_reg(u32 __iomem *reg, unsigned long val)
+-{
+-	iowrite32be(val, reg);
+-}
+-
+-static inline void grwatchdog_wdt_ping(struct watchdog_device *wdog)
++static inline int grwatchdog_wdt_ping(struct watchdog_device *wdog)
+ {
+ 	struct grwatchdog_wdt *wdev = to_grwatchdog_wdt(wdog);
+-	struct grwatchdog_wdt_registers __iomem *regs = wdev->regs;
+-	unsigned long wdt_status, wdt_resp;
+-	u8 chal, resp;
++	u32 chal, resp;
++	int ret;
+ 
+ 	/* Read the challenge from the status register */
+-	wdt_status = grwatchdog_wdt_read_reg(&regs->status);
+-	chal = FIELD_GET(GRWATCHDOG_CHAL_RESP_BITMASK, wdt_status);
++	ret = regmap_field_read(wdev->field_chal, &chal);
++	if (ret)
++		goto err;
+ 
+-	/* Calculate the response by rotating the value two bit positions to
++	/*
++	 * Calculate the response by rotating the value two bit positions to
+ 	 * the left and inverting the lower two bits:
+ 	 */
+ 	resp = ((chal & 0x3f) << 2) | ((~chal & 0xc0) >> 6);
+ 
+ 	/* Update the response */
+-	wdt_resp = grwatchdog_wdt_read_reg(&regs->resp);
+-	wdt_resp &= ~GRWATCHDOG_CHAL_RESP_BITMASK;
+-	wdt_resp |= FIELD_PREP(GRWATCHDOG_CHAL_RESP_BITMASK, resp);
++	ret = regmap_field_write(wdev->field_resp, resp);
+ 
+-	grwatchdog_wdt_write_reg(&regs->resp, wdt_resp);
++err:
++	return ret;
+ }
+ 
+ static int grwatchdog_wdt_start(struct watchdog_device *wdog)
+ {
+-	grwatchdog_wdt_ping(wdog);
++	int ret;
++
++	ret = grwatchdog_wdt_ping(wdog);
+ 
+-	return 0;
++	return ret;
+ }
+ 
+ static irqreturn_t grwatchdog_wdt_interrupt(int irq, void *data)
+ {
+ 	struct grwatchdog_wdt *wdev = data;
+-	unsigned long wdt_status;
++	struct regmap *regmap = wdev->regmap;
+ 
+-	wdt_status = grwatchdog_wdt_read_reg(&wdev->regs->status);
+-
+-	if (test_bit(GRWATCHDOG_TRIGGERED, &wdt_status)) {
++	if (regmap_test_bits(regmap, GRWDT_REG_STAT, GRWDT_STAT_TRIGGERED)) {
+ 		watchdog_notify_pretimeout(&wdev->wdog);
+ 		return IRQ_HANDLED;
+ 	}
+@@ -119,7 +131,7 @@ static int grwatchdog_wdt_probe(struct platform_device *pdev)
+ {
+ 	struct device *dev = &pdev->dev;
+ 	struct grwatchdog_wdt *wdev;
+-	unsigned long wdt_ctrl;
++	void __iomem *base;
+ 	u32 max_hw_timeout_ms;
+ 	int ret, irq;
+ 
+@@ -127,10 +139,10 @@ static int grwatchdog_wdt_probe(struct platform_device *pdev)
+ 	if (!wdev)
+ 		return -ENOMEM;
+ 
+-	wdev->regs = devm_of_iomap(dev, dev->of_node, 0, NULL);
+-	if (IS_ERR(wdev->regs)) {
++	base = devm_of_iomap(dev, dev->of_node, 0, NULL);
++	if (IS_ERR(base)) {
+ 		dev_err(dev, "failed to iomap registers\n");
+-		return PTR_ERR(wdev->regs);
++		return PTR_ERR(base);
+ 	}
+ 
+ 	if (of_property_read_u32(dev->of_node, "gaisler,max-hw-timeout-ms",
+@@ -140,6 +152,27 @@ static int grwatchdog_wdt_probe(struct platform_device *pdev)
+ 		return ret;
+ 	}
+ 
++	wdev->regmap = devm_regmap_init_mmio(dev, base,
++					     &grwatchdog_wdt_regmap_cfg);
++	if (IS_ERR(wdev->regmap)) {
++		dev_err(dev, "regmap init failed: %pe\n", wdev->regmap);
++		return PTR_ERR(wdev->regmap);
++	}
++
++	wdev->field_chal = devm_regmap_field_alloc(dev, wdev->regmap,
++					grwatchdog_wdt_reg_info.field_chal);
++	if (IS_ERR(wdev->field_chal)) {
++		dev_err(dev, "regmap_field_alloc (chal) failed\n");
++		return PTR_ERR(wdev->field_chal);
++	}
++
++	wdev->field_resp = devm_regmap_field_alloc(dev, wdev->regmap,
++					grwatchdog_wdt_reg_info.field_resp);
++	if (IS_ERR(wdev->field_resp)) {
++		dev_err(dev, "regmap_field_alloc (resp) failed\n");
++		return PTR_ERR(wdev->field_resp);
++	}
++
+ 	wdev->wdog.info = &grwatchdog_wdt_info;
+ 
+ 	irq = platform_get_irq_optional(pdev, 0);
+@@ -152,9 +185,7 @@ static int grwatchdog_wdt_probe(struct platform_device *pdev)
+ 		}
+ 
+ 		/* Enable Watchdog triggered interrupt */
+-		wdt_ctrl = grwatchdog_wdt_read_reg(&wdev->regs->ctrl);
+-		set_bit(GRWATCHDOG_IRQ_EN, &wdt_ctrl);
+-		grwatchdog_wdt_write_reg(&wdev->regs->ctrl, wdt_ctrl);
++		regmap_set_bits(wdev->regmap, GRWDT_REG_CTRL, GRWDT_CTRL_IRQEN);
+ 		/* Re-assign watchdog info now when pretimeout is supported. */
+ 		wdev->wdog.info = &grwatchdog_wdt_pretimeout_info;
+ 	}
+-- 
+2.35.3
+

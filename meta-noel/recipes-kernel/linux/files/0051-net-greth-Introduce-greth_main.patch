@@ -1,0 +1,170 @@
+From 42d4d17d251fd0ec1c8d9d32c9673257f0702648 Mon Sep 17 00:00:00 2001
+From: Ludwig Rydberg <ludwig.rydberg@gaisler.com>
+Date: Tue, 16 Sep 2025 15:36:24 +0200
+Subject: [PATCH 051/103] net: greth: Introduce greth_main
+
+Preparation for adding greth2 support by splitting the greth driver
+into a greth_main where all common logic is handled and then add a
+hardware interface that different versions of the greth core implements.
+
+Signed-off-by: Ludwig Rydberg <ludwig.rydberg@gaisler.com>
+---
+ drivers/net/ethernet/aeroflex/Makefile        |  2 +-
+ drivers/net/ethernet/aeroflex/greth.h         |  3 +
+ drivers/net/ethernet/aeroflex/greth_gbit.c    | 59 +++++++++++++++++++
+ .../aeroflex/{greth.c => greth_main.c}        | 32 ++--------
+ 4 files changed, 67 insertions(+), 29 deletions(-)
+ create mode 100644 drivers/net/ethernet/aeroflex/greth_gbit.c
+ rename drivers/net/ethernet/aeroflex/{greth.c => greth_main.c} (98%)
+
+diff --git a/drivers/net/ethernet/aeroflex/Makefile b/drivers/net/ethernet/aeroflex/Makefile
+index 1b18ef0a5389..c4527cd64a28 100644
+--- a/drivers/net/ethernet/aeroflex/Makefile
++++ b/drivers/net/ethernet/aeroflex/Makefile
+@@ -3,4 +3,4 @@
+ # Makefile for the Aeroflex Gaisler network device drivers.
+ #
+ 
+-obj-$(CONFIG_GRETH) += greth.o
++obj-$(CONFIG_GRETH) += greth_main.o greth_gbit.o
+diff --git a/drivers/net/ethernet/aeroflex/greth.h b/drivers/net/ethernet/aeroflex/greth.h
+index 278e5fa60693..baeb2aa72a7a 100644
+--- a/drivers/net/ethernet/aeroflex/greth.h
++++ b/drivers/net/ethernet/aeroflex/greth.h
+@@ -144,4 +144,7 @@ struct greth_private {
+ 	u8 edcl;
+ };
+ 
++int greth_probe(struct platform_device *pdev);
++void greth_remove(struct platform_device *pdev);
++
+ #endif
+diff --git a/drivers/net/ethernet/aeroflex/greth_gbit.c b/drivers/net/ethernet/aeroflex/greth_gbit.c
+new file mode 100644
+index 000000000000..9e66dbb5eae7
+--- /dev/null
++++ b/drivers/net/ethernet/aeroflex/greth_gbit.c
+@@ -0,0 +1,59 @@
++// SPDX-License-Identifier: GPL-2.0-or-later
++/*
++ * 2025 (c) Frontgrade Gaisler AB
++ *
++ * This driver supports GRETH 10/100 and GRETH 10/100/1G Ethernet MACs
++ * available in the GRLIB VHDL IP core library.
++ *
++ * Full documentation of both cores can be found here:
++ * https://www.gaisler.com/products/grlib/grip.pdf
++ *
++ * The Gigabit version supports scatter/gather DMA, any alignment of
++ * buffers and checksum offloading.
++ *
++ */
++
++#include <linux/platform_device.h>
++#include <linux/netdevice.h>
++
++#include "greth.h"
++
++static int greth_gbit_probe(struct platform_device *pdev)
++{
++	return greth_probe(pdev);
++}
++
++static void greth_gbit_remove(struct platform_device *pdev)
++{
++	greth_remove(pdev);
++}
++
++static const struct of_device_id greth_gbit_of_match[] = {
++	{
++		.name = "GAISLER_ETHMAC",
++	},
++	{
++		.name = "01_01d",
++	},
++	{
++		.compatible = "gaisler,greth",
++	},
++	{},
++};
++
++MODULE_DEVICE_TABLE(of, greth_gbit_of_match);
++
++static struct platform_driver greth_gbit_driver = {
++	.driver = {
++		.name = "grlib-greth",
++		.of_match_table = greth_gbit_of_match,
++	},
++	.probe = greth_gbit_probe,
++	.remove = greth_gbit_remove,
++};
++
++module_platform_driver(greth_gbit_driver);
++
++MODULE_AUTHOR("Frontgrade Gaisler AB.");
++MODULE_DESCRIPTION("Frontgrade Gaisler Ethernet MAC driver");
++MODULE_LICENSE("GPL");
+diff --git a/drivers/net/ethernet/aeroflex/greth.c b/drivers/net/ethernet/aeroflex/greth_main.c
+similarity index 98%
+rename from drivers/net/ethernet/aeroflex/greth.c
+rename to drivers/net/ethernet/aeroflex/greth_main.c
+index 0c5893937944..10e7b0944745 100644
+--- a/drivers/net/ethernet/aeroflex/greth.c
++++ b/drivers/net/ethernet/aeroflex/greth_main.c
+@@ -1463,7 +1463,7 @@ static int greth_fixed_link_init(struct greth_private *greth)
+ }
+ 
+ /* Initialize the GRETH MAC */
+-static int greth_probe(struct platform_device *pdev)
++int greth_probe(struct platform_device *pdev)
+ {
+ 	struct net_device *dev;
+ 	struct greth_private *greth;
+@@ -1689,8 +1689,9 @@ static int greth_probe(struct platform_device *pdev)
+ 	free_netdev(dev);
+ 	return err;
+ }
++EXPORT_SYMBOL_GPL(greth_probe);
+ 
+-static void greth_remove(struct platform_device *pdev)
++void greth_remove(struct platform_device *pdev)
+ {
+ 	struct net_device *ndev = platform_get_drvdata(pdev);
+ 	struct greth_private *greth = netdev_priv(ndev);
+@@ -1716,32 +1717,7 @@ static void greth_remove(struct platform_device *pdev)
+ 
+ 	free_netdev(ndev);
+ }
+-
+-static const struct of_device_id greth_of_match[] = {
+-	{
+-	 .name = "GAISLER_ETHMAC",
+-	 },
+-	{
+-	 .name = "01_01d",
+-	 },
+-	{
+-		.compatible = "gaisler,greth",
+-	},
+-	{},
+-};
+-
+-MODULE_DEVICE_TABLE(of, greth_of_match);
+-
+-static struct platform_driver greth_driver = {
+-	.driver = {
+-		.name = "grlib-greth",
+-		.of_match_table = greth_of_match,
+-	},
+-	.probe = greth_probe,
+-	.remove = greth_remove,
+-};
+-
+-module_platform_driver(greth_driver);
++EXPORT_SYMBOL_GPL(greth_remove);
+ 
+ MODULE_AUTHOR("Aeroflex Gaisler AB.");
+ MODULE_DESCRIPTION("Aeroflex Gaisler Ethernet MAC driver");
+-- 
+2.35.3
+

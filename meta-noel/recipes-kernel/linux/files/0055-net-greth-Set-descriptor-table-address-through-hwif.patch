@@ -1,0 +1,107 @@
+From 7215a475c94733a57bd26cb1aff3ad718d685458 Mon Sep 17 00:00:00 2001
+From: Ludwig Rydberg <ludwig.rydberg@gaisler.com>
+Date: Sat, 20 Sep 2025 10:17:13 +0200
+Subject: [PATCH 055/103] net: greth: Set descriptor table address through hwif
+
+Introduce set functions for the tx/rx descriptor table in the hwif to
+allow for different register maps.
+
+Signed-off-by: Ludwig Rydberg <ludwig.rydberg@gaisler.com>
+---
+ drivers/net/ethernet/aeroflex/greth_gbit.c | 20 ++++++++++++++++++++
+ drivers/net/ethernet/aeroflex/greth_hw.h   |  7 +++++++
+ drivers/net/ethernet/aeroflex/greth_main.c |  6 ++----
+ 3 files changed, 29 insertions(+), 4 deletions(-)
+
+diff --git a/drivers/net/ethernet/aeroflex/greth_gbit.c b/drivers/net/ethernet/aeroflex/greth_gbit.c
+index e876c2715eda..49f10caa1c8d 100644
+--- a/drivers/net/ethernet/aeroflex/greth_gbit.c
++++ b/drivers/net/ethernet/aeroflex/greth_gbit.c
+@@ -24,6 +24,20 @@
+ #define GRETH_CTRL_GA         0x8000000
+ #define GRETH_CTRL_EA         0x80000000
+ 
++static void greth_gbit_set_txbd_base(struct greth_hw *self, dma_addr_t addr)
++{
++	struct greth_regs __iomem *regs = self->regs;
++
++	GRETH_REGSAVE(regs->tx_desc_p, addr);
++}
++
++static void greth_gbit_set_rxbd_base(struct greth_hw *self, dma_addr_t addr)
++{
++	struct greth_regs __iomem *regs = self->regs;
++
++	GRETH_REGSAVE(regs->rx_desc_p, addr);
++}
++
+ static int greth_gbit_hw_caps_init(struct greth_hw *self)
+ {
+ 	struct greth_regs __iomem *greth_regs = self->regs;
+@@ -44,6 +58,12 @@ static const struct greth_hwif greth_gbit_hwif = {
+ 	.hw_cfg = {
+ 		.desc_ring_sz_bytes = 1024,
+ 	},
++	.txbd_ops = {
++		.set_bd_base = greth_gbit_set_txbd_base,
++	},
++	.rxbd_ops = {
++		.set_bd_base = greth_gbit_set_rxbd_base,
++	},
+ };
+ 
+ static int greth_gbit_probe(struct platform_device *pdev)
+diff --git a/drivers/net/ethernet/aeroflex/greth_hw.h b/drivers/net/ethernet/aeroflex/greth_hw.h
+index f620157587f6..c292794e12dd 100644
+--- a/drivers/net/ethernet/aeroflex/greth_hw.h
++++ b/drivers/net/ethernet/aeroflex/greth_hw.h
+@@ -16,9 +16,15 @@ struct greth_hw_cfg {
+ 	u32 desc_ring_sz_bytes;
+ };
+ 
++struct greth_bd_ops {
++	void (*set_bd_base)(struct greth_hw *self, dma_addr_t addr);
++};
++
+ struct greth_hwif {
+ 	int (*hw_caps_init)(struct greth_hw *self);
+ 	struct greth_hw_cfg hw_cfg;
++	struct greth_bd_ops txbd_ops;
++	struct greth_bd_ops rxbd_ops;
+ };
+ 
+ struct greth_hw {
+@@ -28,5 +34,6 @@ struct greth_hw {
+ };
+ 
+ #define GRETH_REGLOAD(a)	    (__raw_readl(&(a)))
++#define GRETH_REGSAVE(a, v)         (__raw_writel(v, &(a)))
+ 
+ #endif
+diff --git a/drivers/net/ethernet/aeroflex/greth_main.c b/drivers/net/ethernet/aeroflex/greth_main.c
+index dea49ec90cc3..4b93ba5ec279 100644
+--- a/drivers/net/ethernet/aeroflex/greth_main.c
++++ b/drivers/net/ethernet/aeroflex/greth_main.c
+@@ -82,8 +82,6 @@ static int greth_close(struct net_device *dev);
+ static int greth_set_mac_add(struct net_device *dev, void *p);
+ static void greth_set_multicast_list(struct net_device *dev);
+ 
+-#define GRETH_REGSAVE(a, v)         (__raw_writel(v, &(a)))
+-
+ static inline void greth_write_bd(u32 *bd, u32 val)
+ {
+ 	__raw_writel(val, bd);
+@@ -329,8 +327,8 @@ static int greth_init_rings(struct greth_private *greth)
+ 	greth->tx_free = GRETH_TXBD_NUM;
+ 
+ 	/* Initialize descriptor base address */
+-	GRETH_REGSAVE(greth->hw.regs->tx_desc_p, greth->tx_bd_base_phys);
+-	GRETH_REGSAVE(greth->hw.regs->rx_desc_p, greth->rx_bd_base_phys);
++	greth->hw.hwif->txbd_ops.set_bd_base(&greth->hw, greth->tx_bd_base_phys);
++	greth->hw.hwif->rxbd_ops.set_bd_base(&greth->hw, greth->rx_bd_base_phys);
+ 
+ 	return 0;
+ 
+-- 
+2.35.3
+

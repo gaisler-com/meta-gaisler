@@ -1,0 +1,101 @@
+From ee4a7407b550308d26844c9ffdfb5d6e5b2f12e4 Mon Sep 17 00:00:00 2001
+From: Ludwig Rydberg <ludwig.rydberg@gaisler.com>
+Date: Fri, 29 Nov 2024 15:03:24 +0100
+Subject: [PATCH 012/103] clk: grcg: Remove dependency on SPARC_LEON
+
+Remove Kconfig dependency on SPARC_LEON and factor out the iomap
+function to a helper function which will use of_iomap for archs other
+than SPARC (which needs to handle the mapping explicitly).
+
+Signed-off-by: Ludwig Rydberg <ludwig.rydberg@gaisler.com>
+---
+ drivers/clk/gaisler/Kconfig    |  1 -
+ drivers/clk/gaisler/clk-grcg.c | 41 +++++++++++++++++++++++++---------
+ 2 files changed, 31 insertions(+), 11 deletions(-)
+
+diff --git a/drivers/clk/gaisler/Kconfig b/drivers/clk/gaisler/Kconfig
+index 731df2bc5568..1aac4cbf7a71 100644
+--- a/drivers/clk/gaisler/Kconfig
++++ b/drivers/clk/gaisler/Kconfig
+@@ -2,7 +2,6 @@
+ 
+ config CLK_GRCG
+ 	bool "Frontgrade Gaisler Clock Gating Support"
+-	depends on SPARC_LEON
+ 	depends on OF
+ 	depends on HAS_IOMEM
+ 	select REGMAP_MMIO
+diff --git a/drivers/clk/gaisler/clk-grcg.c b/drivers/clk/gaisler/clk-grcg.c
+index bc7acabea027..ac5dd3ac7bf5 100644
+--- a/drivers/clk/gaisler/clk-grcg.c
++++ b/drivers/clk/gaisler/clk-grcg.c
+@@ -25,7 +25,9 @@
+ #include <linux/regmap.h>
+ #include <linux/slab.h>
+ 
++#ifdef CONFIG_SPARC
+ #include <asm/leon_amba.h>
++#endif
+ 
+ #define MAX_SUPPORTED_CLKS	32
+ 
+@@ -248,11 +250,34 @@ static int grcg_clk_register_clk_hw(struct grcg_clk *grcg_clk,
+ 	return 1;
+ }
+ 
+-static void __init grcg_clk_setup(struct device_node *np)
++static void __init __iomem *grcg_ioremap(struct device_node *np)
+ {
+-	struct grcg_clk *grcg_clk;
++	void __iomem *regs;
++#ifdef CONFIG_SPARC
+ 	struct amba_prom_registers *reg;
+ 	struct property *prop;
++
++	/*
++	 * The resource has not been registered this early on sparc so mapping
++	 * through OF won't work at this point, so map explicitly instead
++	 */
++	prop = of_find_property(np, "reg", NULL);
++	if (!prop)
++		return NULL;
++
++	reg = prop->value;
++
++	regs = ioremap(reg->phys_addr, reg->reg_size);
++#else
++	regs = of_iomap(np, 0);
++#endif
++
++	return regs;
++}
++
++static void __init grcg_clk_setup(struct device_node *np)
++{
++	struct grcg_clk *grcg_clk;
+ 	struct regmap *regmap;
+ 	const struct regmap_config *regmap_cfg;
+ 	void __iomem *regs = NULL;
+@@ -293,15 +318,11 @@ static void __init grcg_clk_setup(struct device_node *np)
+ 	spin_lock_init(&grcg_clk->lock);
+ 	grcg_clk->clk_data.num = clk_cnt;
+ 
+-	prop = of_find_property(np, "reg", NULL);
+-	if (!prop)
+-		goto err;
+-
+-	reg = prop->value;
+-	/* The resource has not been registered this early so map explicitly */
+-	regs = ioremap(reg->phys_addr, reg->reg_size);
+-	if (IS_ERR(regs))
++	regs = grcg_ioremap(np);
++	if (IS_ERR_OR_NULL(regs)) {
++		pr_err("%pOFP: failed to map registers\n", np);
+ 		goto err;
++	}
+ 
+ 	/*
+ 	 * The regmap interface usually extracts the endian information from the
+-- 
+2.35.3
+

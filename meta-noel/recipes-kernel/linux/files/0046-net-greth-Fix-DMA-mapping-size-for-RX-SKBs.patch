@@ -1,0 +1,92 @@
+From 40523913d51af3b361a8f450fe2ebec5a242430f Mon Sep 17 00:00:00 2001
+From: Ludwig Rydberg <ludwig.rydberg@gaisler.com>
+Date: Wed, 8 Oct 2025 13:08:03 +0200
+Subject: [PATCH 046/103] net: greth: Fix DMA mapping size for RX SKBs
+
+Drop NET_IP_ALIGN from the RX SKB mappings as it maps too much.
+After skb_reserve(), skb->data already points to the aligned start of the
+buffer. Fix it by using the netdev_alloc_skb_ip_aligned helper and drop the
+NET_IP_ALIGN from the map calls.
+
+Signed-off-by: Ludwig Rydberg <ludwig.rydberg@gaisler.com>
+---
+ drivers/net/ethernet/aeroflex/greth.c | 19 +++++++------------
+ 1 file changed, 7 insertions(+), 12 deletions(-)
+
+diff --git a/drivers/net/ethernet/aeroflex/greth.c b/drivers/net/ethernet/aeroflex/greth.c
+index 5dfb686d8748..e994770175ea 100644
+--- a/drivers/net/ethernet/aeroflex/greth.c
++++ b/drivers/net/ethernet/aeroflex/greth.c
+@@ -180,7 +180,7 @@ static void greth_clean_rings(struct greth_private *greth)
+ 				dev_kfree_skb(greth->rx_skbuff[i]);
+ 				dma_unmap_single(greth->dev,
+ 						 greth_read_bd(&rx_bdp->addr),
+-						 MAX_FRAME_SIZE+NET_IP_ALIGN,
++						 MAX_FRAME_SIZE,
+ 						 DMA_FROM_DEVICE);
+ 			}
+ 		}
+@@ -247,16 +247,15 @@ static int greth_init_rings(struct greth_private *greth)
+ 	if (greth->gbit_mac) {
+ 
+ 		for (i = 0; i < GRETH_RXBD_NUM; i++) {
+-			skb = netdev_alloc_skb(greth->netdev, MAX_FRAME_SIZE+NET_IP_ALIGN);
++			skb = netdev_alloc_skb_ip_align(greth->netdev, MAX_FRAME_SIZE);
+ 			if (skb == NULL) {
+ 				if (netif_msg_ifup(greth))
+ 					dev_err(greth->dev, "Error allocating DMA ring.\n");
+ 				goto cleanup;
+ 			}
+-			skb_reserve(skb, NET_IP_ALIGN);
+ 			dma_addr = dma_map_single(greth->dev,
+ 						  skb->data,
+-						  MAX_FRAME_SIZE+NET_IP_ALIGN,
++						  MAX_FRAME_SIZE,
+ 						  DMA_FROM_DEVICE);
+ 
+ 			if (dma_mapping_error(greth->dev, dma_addr)) {
+@@ -792,7 +791,7 @@ static int greth_rx(struct net_device *dev, int limit)
+ 
+ 			pkt_len = status & GRETH_BD_LEN;
+ 
+-			skb = netdev_alloc_skb(dev, pkt_len + NET_IP_ALIGN);
++			skb = netdev_alloc_skb_ip_align(dev, pkt_len);
+ 
+ 			if (unlikely(skb == NULL)) {
+ 
+@@ -802,8 +801,6 @@ static int greth_rx(struct net_device *dev, int limit)
+ 				dev->stats.rx_dropped++;
+ 
+ 			} else {
+-				skb_reserve(skb, NET_IP_ALIGN);
+-
+ 				dma_sync_single_for_cpu(greth->dev,
+ 							dma_addr,
+ 							pkt_len,
+@@ -907,12 +904,10 @@ static int greth_rx_gbit(struct net_device *dev, int limit)
+ 
+ 		/* Allocate new skb to replace current, not needed if the
+ 		 * current skb can be reused */
+-		if (!bad && (newskb=netdev_alloc_skb(dev, MAX_FRAME_SIZE + NET_IP_ALIGN))) {
+-			skb_reserve(newskb, NET_IP_ALIGN);
+-
++		if (!bad && (newskb = netdev_alloc_skb_ip_align(dev, MAX_FRAME_SIZE))) {
+ 			dma_addr = dma_map_single(greth->dev,
+ 						      newskb->data,
+-						      MAX_FRAME_SIZE + NET_IP_ALIGN,
++						      MAX_FRAME_SIZE,
+ 						      DMA_FROM_DEVICE);
+ 
+ 			if (!dma_mapping_error(greth->dev, dma_addr)) {
+@@ -921,7 +916,7 @@ static int greth_rx_gbit(struct net_device *dev, int limit)
+ 
+ 				dma_unmap_single(greth->dev,
+ 						 greth_read_bd(&bdp->addr),
+-						 MAX_FRAME_SIZE + NET_IP_ALIGN,
++						 MAX_FRAME_SIZE,
+ 						 DMA_FROM_DEVICE);
+ 
+ 				if (netif_msg_pktdata(greth))
+-- 
+2.35.3
+

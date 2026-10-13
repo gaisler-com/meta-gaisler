@@ -1,0 +1,358 @@
+From 0b69b2ece1192bbef02142ae6c59abadf47d3ba6 Mon Sep 17 00:00:00 2001
+From: Ludwig Rydberg <ludwig.rydberg@gaisler.com>
+Date: Tue, 16 Sep 2025 16:30:36 +0200
+Subject: [PATCH 052/103] net: greth: Move regs to hardware interface
+
+Move greth register map to hardware interface.
+
+The interface will handle implementation details from the common code
+such as descriptor details, differencies in register map and other
+configuration settings like max frame size, mtu size, dma configuration.
+
+Signed-off-by: Ludwig Rydberg <ludwig.rydberg@gaisler.com>
+---
+ drivers/net/ethernet/aeroflex/greth.h      |  4 +-
+ drivers/net/ethernet/aeroflex/greth_hw.h   | 11 +++
+ drivers/net/ethernet/aeroflex/greth_main.c | 81 +++++++++++-----------
+ 3 files changed, 55 insertions(+), 41 deletions(-)
+ create mode 100644 drivers/net/ethernet/aeroflex/greth_hw.h
+
+diff --git a/drivers/net/ethernet/aeroflex/greth.h b/drivers/net/ethernet/aeroflex/greth.h
+index baeb2aa72a7a..a86288269f08 100644
+--- a/drivers/net/ethernet/aeroflex/greth.h
++++ b/drivers/net/ethernet/aeroflex/greth.h
+@@ -4,6 +4,8 @@
+ 
+ #include <linux/phy.h>
+ 
++#include "greth_hw.h"
++
+ /* Register bits and masks */
+ #define GRETH_RESET 0x40
+ #define GRETH_MII_LINKFAIL 0x4
+@@ -115,7 +117,6 @@ struct greth_private {
+ 	u16 tx_free; /* only used on 10/100Mbit */
+ 	u16 rx_cur;
+ 
+-	struct greth_regs *regs;	/* Address of controller registers. */
+ 	struct greth_bd *rx_bd_base;	/* Address of Rx BDs. */
+ 	struct greth_bd *tx_bd_base;	/* Address of Tx BDs. */
+ 	dma_addr_t rx_bd_base_phys;
+@@ -142,6 +143,7 @@ struct greth_private {
+ 	u8 mdio_int_en;
+ 	u8 have_edcl;
+ 	u8 edcl;
++	struct greth_hw hw;
+ };
+ 
+ int greth_probe(struct platform_device *pdev);
+diff --git a/drivers/net/ethernet/aeroflex/greth_hw.h b/drivers/net/ethernet/aeroflex/greth_hw.h
+new file mode 100644
+index 000000000000..40671fe2b531
+--- /dev/null
++++ b/drivers/net/ethernet/aeroflex/greth_hw.h
+@@ -0,0 +1,11 @@
++/* SPDX-License-Identifier: GPL-2.0 */
++#ifndef GRETH_HW_H
++#define GRETH_HW_H
++
++struct greth_regs;
++
++struct greth_hw {
++	struct greth_regs __iomem *regs;
++};
++
++#endif
+diff --git a/drivers/net/ethernet/aeroflex/greth_main.c b/drivers/net/ethernet/aeroflex/greth_main.c
+index 10e7b0944745..1f4ab67516d8 100644
+--- a/drivers/net/ethernet/aeroflex/greth_main.c
++++ b/drivers/net/ethernet/aeroflex/greth_main.c
+@@ -44,6 +44,7 @@
+ #endif
+ 
+ #include "greth.h"
++#include "greth_hw.h"
+ 
+ #define GRETH_DEF_MSG_ENABLE	  \
+ 	(NETIF_MSG_DRV		| \
+@@ -131,39 +132,39 @@ static void greth_print_tx_packet(struct sk_buff *skb)
+ static inline void greth_enable_tx(struct greth_private *greth)
+ {
+ 	wmb();
+-	GRETH_REGORIN(greth->regs->control, GRETH_TXEN);
++	GRETH_REGORIN(greth->hw.regs->control, GRETH_TXEN);
+ }
+ 
+ static inline void greth_enable_tx_and_irq(struct greth_private *greth)
+ {
+ 	wmb(); /* BDs must been written to memory before enabling TX */
+-	GRETH_REGORIN(greth->regs->control, GRETH_TXEN | GRETH_TXI);
++	GRETH_REGORIN(greth->hw.regs->control, GRETH_TXEN | GRETH_TXI);
+ }
+ 
+ static inline void greth_disable_tx(struct greth_private *greth)
+ {
+-	GRETH_REGANDIN(greth->regs->control, ~GRETH_TXEN);
++	GRETH_REGANDIN(greth->hw.regs->control, ~GRETH_TXEN);
+ }
+ 
+ static inline void greth_enable_rx(struct greth_private *greth)
+ {
+ 	wmb();
+-	GRETH_REGORIN(greth->regs->control, GRETH_RXEN);
++	GRETH_REGORIN(greth->hw.regs->control, GRETH_RXEN);
+ }
+ 
+ static inline void greth_disable_rx(struct greth_private *greth)
+ {
+-	GRETH_REGANDIN(greth->regs->control, ~GRETH_RXEN);
++	GRETH_REGANDIN(greth->hw.regs->control, ~GRETH_RXEN);
+ }
+ 
+ static inline void greth_enable_irqs(struct greth_private *greth)
+ {
+-	GRETH_REGORIN(greth->regs->control, GRETH_RXI | GRETH_TXI);
++	GRETH_REGORIN(greth->hw.regs->control, GRETH_RXI | GRETH_TXI);
+ }
+ 
+ static inline void greth_disable_irqs(struct greth_private *greth)
+ {
+-	GRETH_REGANDIN(greth->regs->control, ~(GRETH_RXI|GRETH_TXI));
++	GRETH_REGANDIN(greth->hw.regs->control, ~(GRETH_RXI | GRETH_TXI));
+ }
+ 
+ static void greth_clean_rings(struct greth_private *greth)
+@@ -329,8 +330,8 @@ static int greth_init_rings(struct greth_private *greth)
+ 	greth->tx_free = GRETH_TXBD_NUM;
+ 
+ 	/* Initialize descriptor base address */
+-	GRETH_REGSAVE(greth->regs->tx_desc_p, greth->tx_bd_base_phys);
+-	GRETH_REGSAVE(greth->regs->rx_desc_p, greth->rx_bd_base_phys);
++	GRETH_REGSAVE(greth->hw.regs->tx_desc_p, greth->tx_bd_base_phys);
++	GRETH_REGSAVE(greth->hw.regs->rx_desc_p, greth->rx_bd_base_phys);
+ 
+ 	return 0;
+ 
+@@ -363,7 +364,7 @@ static int greth_open(struct net_device *dev)
+ 		dev_dbg(&dev->dev, " starting queue\n");
+ 	netif_start_queue(dev);
+ 
+-	GRETH_REGSAVE(greth->regs->status, 0xFF);
++	GRETH_REGSAVE(greth->hw.regs->status, 0xFF);
+ 
+ 	napi_enable(&greth->napi);
+ 
+@@ -407,10 +408,10 @@ greth_start_xmit(struct sk_buff *skb, struct net_device *dev)
+ 
+ 	if (unlikely(greth->tx_free <= 0)) {
+ 		spin_lock_irqsave(&greth->devlock, flags);/*save from poll/irq*/
+-		ctrl = GRETH_REGLOAD(greth->regs->control);
++		ctrl = GRETH_REGLOAD(greth->hw.regs->control);
+ 		/* Enable TX IRQ only if not already in poll() routine */
+ 		if (ctrl & GRETH_RXI)
+-			GRETH_REGSAVE(greth->regs->control, ctrl | GRETH_TXI);
++			GRETH_REGSAVE(greth->hw.regs->control, ctrl | GRETH_TXI);
+ 		netif_stop_queue(dev);
+ 		spin_unlock_irqrestore(&greth->devlock, flags);
+ 		return NETDEV_TX_BUSY;
+@@ -596,13 +597,13 @@ static irqreturn_t greth_interrupt(int irq, void *dev_id)
+ 	spin_lock(&greth->devlock);
+ 
+ 	/* Get the interrupt events that caused us to be here. */
+-	status = GRETH_REGLOAD(greth->regs->status);
++	status = GRETH_REGLOAD(greth->hw.regs->status);
+ 
+ 	/* Must see if interrupts are enabled also, INT_TX|INT_RX flags may be
+ 	 * set regardless of whether IRQ is enabled or not. Especially
+ 	 * important when shared IRQ.
+ 	 */
+-	ctrl = GRETH_REGLOAD(greth->regs->control);
++	ctrl = GRETH_REGLOAD(greth->hw.regs->control);
+ 
+ 	/* Handle rx and tx interrupts through poll */
+ 	if (((status & (GRETH_INT_RE | GRETH_INT_RX)) && (ctrl & GRETH_RXI)) ||
+@@ -629,7 +630,7 @@ static void greth_clean_tx(struct net_device *dev)
+ 
+ 	while (1) {
+ 		bdp = greth->tx_bd_base + greth->tx_last;
+-		GRETH_REGSAVE(greth->regs->status, GRETH_INT_TE | GRETH_INT_TX);
++		GRETH_REGSAVE(greth->hw.regs->status, GRETH_INT_TE | GRETH_INT_TX);
+ 		mb();
+ 		stat = greth_read_bd(&bdp->stat);
+ 
+@@ -694,7 +695,7 @@ static void greth_clean_tx_gbit(struct net_device *dev)
+ 		/* We only clean fully completed SKBs */
+ 		bdp_last_frag = greth->tx_bd_base + SKIP_TX(tx_last, nr_frags);
+ 
+-		GRETH_REGSAVE(greth->regs->status, GRETH_INT_TE | GRETH_INT_TX);
++		GRETH_REGSAVE(greth->hw.regs->status, GRETH_INT_TE | GRETH_INT_TX);
+ 		mb();
+ 		stat = greth_read_bd(&bdp_last_frag->stat);
+ 
+@@ -754,7 +755,7 @@ static int greth_rx(struct net_device *dev, int limit)
+ 	for (count = 0; count < limit; ++count) {
+ 
+ 		bdp = greth->rx_bd_base + greth->rx_cur;
+-		GRETH_REGSAVE(greth->regs->status, GRETH_INT_RE | GRETH_INT_RX);
++		GRETH_REGSAVE(greth->hw.regs->status, GRETH_INT_RE | GRETH_INT_RX);
+ 		mb();
+ 		status = greth_read_bd(&bdp->stat);
+ 
+@@ -873,7 +874,7 @@ static int greth_rx_gbit(struct net_device *dev, int limit)
+ 
+ 		bdp = greth->rx_bd_base + greth->rx_cur;
+ 		skb = greth->rx_skbuff[greth->rx_cur];
+-		GRETH_REGSAVE(greth->regs->status, GRETH_INT_RE | GRETH_INT_RX);
++		GRETH_REGSAVE(greth->hw.regs->status, GRETH_INT_RE | GRETH_INT_RX);
+ 		mb();
+ 		status = greth_read_bd(&bdp->stat);
+ 		bad = 0;
+@@ -998,20 +999,20 @@ static int greth_poll(struct napi_struct *napi, int budget)
+ 
+ 		spin_lock_irqsave(&greth->devlock, flags);
+ 
+-		ctrl = GRETH_REGLOAD(greth->regs->control);
++		ctrl = GRETH_REGLOAD(greth->hw.regs->control);
+ 		if ((greth->gbit_mac && (greth->tx_last != greth->tx_next)) ||
+ 		    (!greth->gbit_mac && netif_queue_stopped(greth->netdev))) {
+-			GRETH_REGSAVE(greth->regs->control,
+-					ctrl | GRETH_TXI | GRETH_RXI);
++			GRETH_REGSAVE(greth->hw.regs->control,
++				      ctrl | GRETH_TXI | GRETH_RXI);
+ 			mask = GRETH_INT_RX | GRETH_INT_RE |
+ 			       GRETH_INT_TX | GRETH_INT_TE;
+ 		} else {
+-			GRETH_REGSAVE(greth->regs->control, ctrl | GRETH_RXI);
++			GRETH_REGSAVE(greth->hw.regs->control, ctrl | GRETH_RXI);
+ 			mask = GRETH_INT_RX | GRETH_INT_RE;
+ 		}
+ 
+-		if (GRETH_REGLOAD(greth->regs->status) & mask) {
+-			GRETH_REGSAVE(greth->regs->control, ctrl);
++		if (GRETH_REGLOAD(greth->hw.regs->status) & mask) {
++			GRETH_REGSAVE(greth->hw.regs->control, ctrl);
+ 			spin_unlock_irqrestore(&greth->devlock, flags);
+ 			goto restart_txrx_poll;
+ 		} else {
+@@ -1030,7 +1031,7 @@ static int greth_set_mac_add(struct net_device *dev, void *p)
+ 	struct greth_regs *regs;
+ 
+ 	greth = netdev_priv(dev);
+-	regs = greth->regs;
++	regs = greth->hw.regs;
+ 
+ 	if (!is_valid_ether_addr(addr->sa_data))
+ 		return -EADDRNOTAVAIL;
+@@ -1052,7 +1053,7 @@ static void greth_set_hash_filter(struct net_device *dev)
+ {
+ 	struct netdev_hw_addr *ha;
+ 	struct greth_private *greth = netdev_priv(dev);
+-	struct greth_regs *regs = greth->regs;
++	struct greth_regs *regs = greth->hw.regs;
+ 	u32 mc_filter[2];
+ 	unsigned int bitnr;
+ 
+@@ -1071,7 +1072,7 @@ static void greth_set_multicast_list(struct net_device *dev)
+ {
+ 	int cfg;
+ 	struct greth_private *greth = netdev_priv(dev);
+-	struct greth_regs *regs = greth->regs;
++	struct greth_regs *regs = greth->hw.regs;
+ 
+ 	cfg = GRETH_REGLOAD(regs->control);
+ 	if (dev->flags & IFF_PROMISC)
+@@ -1131,7 +1132,7 @@ static void greth_get_regs(struct net_device *dev, struct ethtool_regs *regs, vo
+ {
+ 	int i;
+ 	struct greth_private *greth = netdev_priv(dev);
+-	u32 __iomem *greth_regs = (u32 __iomem *) greth->regs;
++	u32 __iomem *greth_regs = (u32 __iomem *)greth->hw.regs;
+ 	u32 *buff = p;
+ 
+ 	for (i = 0; i < sizeof(struct greth_regs) / sizeof(u32); i++)
+@@ -1160,7 +1161,7 @@ static struct net_device_ops greth_netdev_ops = {
+ static inline int wait_for_mdio(struct greth_private *greth)
+ {
+ 	const unsigned long timeout = jiffies + msecs_to_jiffies(100);
+-	while (GRETH_REGLOAD(greth->regs->mdio) & GRETH_MII_BUSY) {
++	while (GRETH_REGLOAD(greth->hw.regs->mdio) & GRETH_MII_BUSY) {
+ 		if (time_after(jiffies, timeout))
+ 			return 0;
+ 		usleep_range(100, 200);
+@@ -1179,15 +1180,15 @@ static int greth_mdio_read(struct mii_bus *bus, int phy, int reg)
+ 	if (!wait_for_mdio(greth))
+ 		return -EBUSY;
+ 
+-	GRETH_REGSAVE(greth->regs->mdio, ((phy & 0x1F) << 11) | ((reg & 0x1F) << 6) | 2);
++	GRETH_REGSAVE(greth->hw.regs->mdio, ((phy & 0x1F) << 11) | ((reg & 0x1F) << 6) | 2);
+ 
+ 	if (!wait_for_mdio(greth))
+ 		return -EBUSY;
+ 
+-	if (!(GRETH_REGLOAD(greth->regs->mdio) & GRETH_MII_NVALID)) {
+-		if (GRETH_REGLOAD(greth->regs->mdio) & GRETH_MII_LINKFAIL)
++	if (!(GRETH_REGLOAD(greth->hw.regs->mdio) & GRETH_MII_NVALID)) {
++		if (GRETH_REGLOAD(greth->hw.regs->mdio) & GRETH_MII_LINKFAIL)
+ 			return -ENODEV;
+-		data = (GRETH_REGLOAD(greth->regs->mdio) >> 16) & 0xFFFF;
++		data = (GRETH_REGLOAD(greth->hw.regs->mdio) >> 16) & 0xFFFF;
+ 		return data;
+ 
+ 	} else {
+@@ -1205,13 +1206,13 @@ static int greth_mdio_write(struct mii_bus *bus, int phy, int reg, u16 val)
+ 	if (!wait_for_mdio(greth))
+ 		return -EBUSY;
+ 
+-	GRETH_REGSAVE(greth->regs->mdio,
++	GRETH_REGSAVE(greth->hw.regs->mdio,
+ 		      ((val & 0xFFFF) << 16) | ((phy & 0x1F) << 11) | ((reg & 0x1F) << 6) | 1);
+ 
+ 	if (!wait_for_mdio(greth))
+ 		return -EBUSY;
+ 
+-	if (GRETH_REGLOAD(greth->regs->mdio) & GRETH_MII_LINKFAIL)
++	if (GRETH_REGLOAD(greth->hw.regs->mdio) & GRETH_MII_LINKFAIL)
+ 		return -ENODEV;
+ 
+ 	return 0;
+@@ -1230,7 +1231,7 @@ static void greth_link_change(struct net_device *dev)
+ 	if (phydev->link) {
+ 
+ 		if ((greth->speed != phydev->speed) || (greth->duplex != phydev->duplex)) {
+-			ctrl = GRETH_REGLOAD(greth->regs->control) &
++			ctrl = GRETH_REGLOAD(greth->hw.regs->control) &
+ 			       ~(GRETH_CTRL_FD | GRETH_CTRL_SP | GRETH_CTRL_GB);
+ 
+ 			if (phydev->duplex)
+@@ -1241,7 +1242,7 @@ static void greth_link_change(struct net_device *dev)
+ 			else if (phydev->speed == SPEED_1000)
+ 				ctrl |= GRETH_CTRL_GB;
+ 
+-			GRETH_REGSAVE(greth->regs->control, ctrl);
++			GRETH_REGSAVE(greth->hw.regs->control, ctrl);
+ 			greth->speed = phydev->speed;
+ 			greth->duplex = phydev->duplex;
+ 			status_change = 1;
+@@ -1493,16 +1494,16 @@ int greth_probe(struct platform_device *pdev)
+ 
+ 	spin_lock_init(&greth->devlock);
+ 
+-	greth->regs = devm_platform_ioremap_resource(pdev, 0);
++	greth->hw.regs = devm_platform_ioremap_resource(pdev, 0);
+ 
+-	if (greth->regs == NULL) {
++	if (!greth->hw.regs) {
+ 		if (netif_msg_probe(greth))
+ 			dev_err(greth->dev, "ioremap failure.\n");
+ 		err = -EIO;
+ 		goto error1;
+ 	}
+ 
+-	regs = greth->regs;
++	regs = greth->hw.regs;
+ 
+ 	greth->irq = platform_get_irq(pdev, 0);
+ 	if (greth->irq < 0)
+-- 
+2.35.3
+

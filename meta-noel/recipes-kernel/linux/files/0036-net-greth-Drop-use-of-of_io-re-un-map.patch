@@ -1,0 +1,48 @@
+From 6c033320152526a1b06f3572c21d975797618043 Mon Sep 17 00:00:00 2001
+From: Ludwig Rydberg <ludwig.rydberg@gaisler.com>
+Date: Fri, 14 Feb 2025 08:29:52 +0100
+Subject: [PATCH 036/103] net: greth: Drop use of of_io{re|un}map
+
+Switch to use generic APIs for mapping registers instead of using sparc
+specifics, this way resource collisions also will be spotted.
+
+Signed-off-by: Ludwig Rydberg <ludwig.rydberg@gaisler.com>
+---
+ drivers/net/ethernet/aeroflex/greth.c | 7 +------
+ 1 file changed, 1 insertion(+), 6 deletions(-)
+
+diff --git a/drivers/net/ethernet/aeroflex/greth.c b/drivers/net/ethernet/aeroflex/greth.c
+index 76dcbcbeb6bb..51b653c96121 100644
+--- a/drivers/net/ethernet/aeroflex/greth.c
++++ b/drivers/net/ethernet/aeroflex/greth.c
+@@ -1400,9 +1400,7 @@ static int greth_of_probe(struct platform_device *ofdev)
+ 
+ 	spin_lock_init(&greth->devlock);
+ 
+-	greth->regs = of_ioremap(&ofdev->resource[0], 0,
+-				 resource_size(&ofdev->resource[0]),
+-				 "grlib-greth regs");
++	greth->regs = devm_platform_ioremap_resource(ofdev, 0);
+ 
+ 	if (greth->regs == NULL) {
+ 		if (netif_msg_probe(greth))
+@@ -1582,7 +1580,6 @@ static int greth_of_probe(struct platform_device *ofdev)
+ error3:
+ 	mdiobus_unregister(greth->mdio);
+ error2:
+-	of_iounmap(&ofdev->resource[0], greth->regs, resource_size(&ofdev->resource[0]));
+ error1:
+ 	free_netdev(dev);
+ 	return err;
+@@ -1604,8 +1601,6 @@ static void greth_of_remove(struct platform_device *of_dev)
+ 
+ 	unregister_netdev(ndev);
+ 
+-	of_iounmap(&of_dev->resource[0], greth->regs, resource_size(&of_dev->resource[0]));
+-
+ 	free_netdev(ndev);
+ }
+ 
+-- 
+2.35.3
+

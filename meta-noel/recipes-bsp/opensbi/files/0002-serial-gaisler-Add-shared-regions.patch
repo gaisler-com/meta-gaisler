@@ -1,0 +1,44 @@
+From b325ef054a5685849be6dce24237c15709dd9bf2 Mon Sep 17 00:00:00 2001
+From: Ludwig Rydberg <ludwig.rydberg@gaisler.com>
+Date: Mon, 16 Jun 2025 07:58:29 +0200
+Subject: [PATCH 2/4] serial: gaisler: Add shared regions
+Upstream-Status: Inappropriate [embedded specific]
+
+The serial driver regions used by OpenSBI should be marked as a shared
+read-write regions between M-mode and SU-mode as those are accessed
+by earlycon and the corresponding tty serial drivers running in 'S'
+mode.
+
+When the smepmp extension is enabled, PMP entries for these shared
+regions will get programmed.
+
+Signed-off-by: Ludwig Rydberg <ludwig.rydberg@gaisler.com>
+---
+ lib/utils/serial/gaisler-uart.c | 6 +++++-
+ 1 file changed, 5 insertions(+), 1 deletion(-)
+
+diff --git a/lib/utils/serial/gaisler-uart.c b/lib/utils/serial/gaisler-uart.c
+index eec75cca..d8be104c 100644
+--- a/lib/utils/serial/gaisler-uart.c
++++ b/lib/utils/serial/gaisler-uart.c
+@@ -7,6 +7,8 @@
+  *   Daniel Cederman <cederman@gaisler.com>
+  */
+ 
++#include <sbi/sbi_domain.h>
++#include <sbi/riscv_asm.h>
+ #include <sbi/riscv_io.h>
+ #include <sbi/sbi_console.h>
+ #include <sbi_utils/serial/gaisler-uart.h>
+@@ -82,5 +84,7 @@ int gaisler_uart_init(unsigned long base, u32 in_freq, u32 baudrate)
+ 
+ 	sbi_console_set_device(&gaisler_console);
+ 
+-	return 0;
++	return sbi_domain_root_add_memrange(base, PAGE_SIZE, PAGE_SIZE,
++					    (SBI_DOMAIN_MEMREGION_MMIO |
++					    SBI_DOMAIN_MEMREGION_SHARED_SURW_MRW));
+ }
+-- 
+2.43.0
+

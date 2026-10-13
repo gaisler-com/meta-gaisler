@@ -1,0 +1,77 @@
+From 1af84f01881beab845209a36a98e6f5e31c789bf Mon Sep 17 00:00:00 2001
+From: Ludwig Rydberg <ludwig.rydberg@gaisler.com>
+Date: Mon, 27 Oct 2025 08:56:57 +0100
+Subject: [PATCH 049/103] net: greth: Add support for fixed link PHY
+
+Add support for registering a fixed-link PHY when the corresponding
+device tree bindings are available.
+
+Signed-off-by: Ludwig Rydberg <ludwig.rydberg@gaisler.com>
+---
+ drivers/net/ethernet/aeroflex/greth.c | 29 +++++++++++++++++++++++++--
+ 1 file changed, 27 insertions(+), 2 deletions(-)
+
+diff --git a/drivers/net/ethernet/aeroflex/greth.c b/drivers/net/ethernet/aeroflex/greth.c
+index 2aaf90f20a0a..8a4b74d2d0d3 100644
+--- a/drivers/net/ethernet/aeroflex/greth.c
++++ b/drivers/net/ethernet/aeroflex/greth.c
+@@ -1445,6 +1445,23 @@ static int greth_external_mdio_init(struct greth_private *greth)
+ 	return 0;
+ }
+ 
++static int greth_fixed_link_init(struct greth_private *greth)
++{
++	struct device_node *np = greth->dev->of_node;
++	struct net_device *ndev = greth->netdev;
++	struct phy_device *phy;
++
++	phy = of_phy_get_and_connect(ndev, np, &greth_link_change);
++	if (!phy)
++		return -ENODEV;
++
++	greth_phy_set_link_settings(greth, phy);
++	phy_start(phy);
++	greth_phy_manage_link(greth);
++
++	return 0;
++}
++
+ /* Initialize the GRETH MAC */
+ static int greth_probe(struct platform_device *pdev)
+ {
+@@ -1560,7 +1577,9 @@ static int greth_probe(struct platform_device *pdev)
+ 	else
+ 		greth->fixed_phy_addr = -1;
+ 
+-	if (fwnode_property_present(dev_fwnode(greth->dev), "phy-handle"))
++	if (of_phy_is_fixed_link(pdev->dev.of_node))
++		err = greth_fixed_link_init(greth);
++	else if (fwnode_property_present(dev_fwnode(greth->dev), "phy-handle"))
+ 		err = greth_external_mdio_init(greth);
+ 	else
+ 		err = greth_mdio_init(greth);
+@@ -1661,7 +1680,10 @@ static int greth_probe(struct platform_device *pdev)
+ error4:
+ 	dma_free_coherent(greth->dev, 1024, greth->tx_bd_base, greth->tx_bd_base_phys);
+ error3:
+-	mdiobus_unregister(greth->mdio);
++	if (of_phy_is_fixed_link(pdev->dev.of_node))
++		of_phy_deregister_fixed_link(pdev->dev.of_node);
++	else
++		mdiobus_unregister(greth->mdio);
+ error2:
+ error1:
+ 	free_netdev(dev);
+@@ -1683,6 +1705,9 @@ static void greth_remove(struct platform_device *pdev)
+ 		phy_disconnect(ndev->phydev);
+ 	}
+ 
++	if (of_phy_is_fixed_link(pdev->dev.of_node))
++		of_phy_deregister_fixed_link(pdev->dev.of_node);
++
+ 	if (greth->mdio) {
+ 		mdiobus_unregister(greth->mdio);
+ 		mdiobus_free(greth->mdio);
+-- 
+2.35.3
+

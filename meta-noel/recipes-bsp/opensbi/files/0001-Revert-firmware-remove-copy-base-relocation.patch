@@ -1,0 +1,253 @@
+From 0cad656d608df8c953ac04210212f8397e181617 Mon Sep 17 00:00:00 2001
+From: Ludwig Rydberg <ludwig.rydberg@gaisler.com>
+Date: Fri, 13 Jun 2025 12:35:33 +0200
+Subject: [PATCH 1/4] Revert "firmware: remove copy-base relocation"
+Upstream-Status: Inappropriate [embedded specific]
+
+This reverts commit 76d7e9b8ee72c226cd8424d5483827bcf4c792fa.
+---
+ Makefile            |  8 +---
+ README.md           |  3 +-
+ docs/firmware/fw.md |  6 +++
+ firmware/fw_base.S  | 99 +++++++++++++++++++++++++++++++++++++++++++--
+ firmware/objects.mk | 11 +++++
+ 5 files changed, 115 insertions(+), 12 deletions(-)
+
+diff --git a/Makefile b/Makefile
+index 46541063..d6be7402 100644
+--- a/Makefile
++++ b/Makefile
+@@ -209,10 +209,6 @@ CC_SUPPORT_ZICSR_ZIFENCEI := $(shell $(CC) $(CLANG_TARGET) $(RELAX_FLAG) -nostdl
+ # Check whether the assembler and the compiler support the Vector extension
+ CC_SUPPORT_VECTOR := $(shell $(CC) $(CLANG_TARGET) $(RELAX_FLAG) -nostdlib -march=rv$(OPENSBI_CC_XLEN)gv -dM -E -x c /dev/null 2>&1 | grep -q riscv.*vector && echo y || echo n)
+ 
+-ifneq ($(OPENSBI_LD_PIE),y)
+-$(error Your linker does not support creating PIEs, opensbi requires this.)
+-endif
+-
+ # Build Info:
+ # OPENSBI_BUILD_TIME_STAMP -- the compilation time stamp
+ # OPENSBI_BUILD_COMPILER_VERSION -- the compiler version info
+@@ -397,7 +393,7 @@ CFLAGS		+=	-mcmodel=$(PLATFORM_RISCV_CODE_MODEL)
+ CFLAGS		+=	$(RELAX_FLAG)
+ CFLAGS		+=	$(GENFLAGS)
+ CFLAGS		+=	$(platform-cflags-y)
+-CFLAGS		+=	-fPIE -pie
++CFLAGS		+=	-fno-pie -no-pie
+ CFLAGS		+=	$(firmware-cflags-y)
+ 
+ CPPFLAGS	+=	$(GENFLAGS)
+@@ -406,7 +402,6 @@ CPPFLAGS	+=	$(firmware-cppflags-y)
+ 
+ ASFLAGS		=	-g -Wall -nostdlib
+ ASFLAGS		+=	-fno-omit-frame-pointer -fno-optimize-sibling-calls
+-ASFLAGS		+=	-fPIE
+ ASFLAGS		+=	$(REPRODUCIBLE_FLAGS)
+ # Optionally supported flags
+ ifeq ($(CC_SUPPORT_SAVE_RESTORE),y)
+@@ -435,7 +430,6 @@ ifeq ($(OPENSBI_LD_EXCLUDE_LIBS),y)
+ ELFFLAGS	+=	-Wl,--exclude-libs,ALL
+ endif
+ ELFFLAGS	+=	-Wl,--build-id=none
+-ELFFLAGS	+=	-Wl,--no-dynamic-linker -Wl,-pie
+ ELFFLAGS	+=	$(platform-ldflags-y)
+ ELFFLAGS	+=	$(firmware-ldflags-y)
+ 
+diff --git a/README.md b/README.md
+index fd40be0b..6d1e2bd6 100644
+--- a/README.md
++++ b/README.md
+@@ -284,7 +284,8 @@ document.
+ 
+ NOTE: Using Clang with a `riscv*-linux-gnu` GNU binutils linker has been seen
+ to produce broken binaries with missing relocations; it is therefore currently
+-recommended that this combination be avoided.
++recommended that this combination be avoided or *FW_PIC=n* be used to disable
++building OpenSBI as a position-independent binary.
+ 
+ Building with timestamp and compiler info
+ -----------------------------------------
+diff --git a/docs/firmware/fw.md b/docs/firmware/fw.md
+index d2980967..23c39648 100644
+--- a/docs/firmware/fw.md
++++ b/docs/firmware/fw.md
+@@ -70,6 +70,12 @@ parameters:
+   argument by the prior booting stage.
+ * **FW_FDT_PADDING** - Optional zero bytes padding to the embedded flattened
+   device tree binary file specified by **FW_FDT_PATH** option.
++* **FW_PIC** - "FW_PIC=y" generates position independent executable firmware
++  images. OpenSBI can run at arbitrary address with appropriate alignment.
++  Therefore, the original relocation mechanism ("FW_PIC=n") will be skipped.
++  In other words, OpenSBI will directly run at the load address without any
++  code movement. This option requires a toolchain with PIE support, and it
++  is on by default.
+ 
+ Additionally, each firmware type as a set of type specific configuration
+ parameters. Detailed information for each firmware type can be found in the
+diff --git a/firmware/fw_base.S b/firmware/fw_base.S
+index bce9e226..bb20f2d4 100644
+--- a/firmware/fw_base.S
++++ b/firmware/fw_base.S
+@@ -14,8 +14,9 @@
+ #include <sbi/sbi_scratch.h>
+ #include <sbi/sbi_trap.h>
+ 
+-#define BOOT_LOTTERY_ACQUIRED		1
+-#define BOOT_STATUS_BOOT_HART_DONE	1
++#define BOOT_STATUS_LOTTERY_DONE	1
++#define BOOT_STATUS_RELOCATE_DONE	2
++#define BOOT_STATUS_BOOT_HART_DONE	3
+ 
+ .macro	MOV_3R __d0, __s0, __d1, __s1, __d2, __s2
+ 	add	\__d0, \__s0, zero
+@@ -39,6 +40,16 @@
+ 	li 	\tmp, MSTATUS_MDT
+ 	csrc	CSR_MSTATUS, \tmp
+ #endif
++.endm
++/*
++ * If __start_reg <= __check_reg and __check_reg < __end_reg then
++ *   jump to __pass
++ */
++.macro BRANGE __start_reg, __end_reg, __check_reg, __jump_lable
++	blt	\__check_reg, \__start_reg, 999f
++	bge	\__check_reg, \__end_reg, 999f
++	j	\__jump_lable
++999:
+ .endm
+ 
+ 	.section .entry, "ax", %progbits
+@@ -54,11 +65,11 @@ _start:
+ 	li	a7, -1
+ 	beq	a6, a7, _try_lottery
+ 	/* Jump to relocation wait loop if we are not boot hart */
+-	bne	a0, a6, _wait_for_boot_hart
++	bne	a0, a6, _wait_relocate_copy_done
+ _try_lottery:
+ 	/* Jump to relocation wait loop if we don't get relocation lottery */
+ 	lla	a6, _boot_lottery
+-	li	a7, BOOT_LOTTERY_ACQUIRED
++	li	a7, BOOT_STATUS_LOTTERY_DONE
+ #if defined(__riscv_atomic) || defined(__riscv_zaamo)
+ 	amoswap.w a6, a7, (a6)
+ 	bnez	a6, _wait_for_boot_hart
+@@ -72,6 +83,7 @@ _sc_fail:
+ #error "need a or zalrsc"
+ #endif
+ 
++#ifdef FW_PIC
+ 	/* relocate the global table content */
+ 	li	t0, FW_TEXT_START	/* link start */
+ 	lla	t1, _fw_start		/* load start */
+@@ -92,7 +104,86 @@ _sc_fail:
+ 3:
+ 	addi	t0, t0, (__SIZEOF_LONG__ * 3)
+ 	blt	t0, t1, 2b
++	j	_relocate_done
++_wait_relocate_copy_done:
++	j	_wait_for_boot_hart
++#else
++	/* Relocate if load address != link address */
++_relocate:
++	li	t0, FW_TEXT_START	/* link start */
++	lla	t2, _fw_start		/* load start */
++	lla	t3, _fw_reloc_end	/* load end */
++	sub	t6, t2, t0		/* load offset */
++	sub	t1, t3, t6		/* link end */
++	beq	t0, t2, _relocate_done
++	lla	t4, _relocate_done
++	sub	t4, t4, t6
++	blt	t2, t0, _relocate_copy_to_upper
++_relocate_copy_to_lower:
++	ble	t1, t2, _relocate_copy_to_lower_loop
++	lla	t3, _boot_status
++	BRANGE	t2, t1, t3, _start_hang
++	lla	t3, _relocate
++	lla	t5, _relocate_done
++	BRANGE	t2, t1, t3, _start_hang
++	BRANGE	t2, t1, t5, _start_hang
++	BRANGE  t3, t5, t2, _start_hang
++_relocate_copy_to_lower_loop:
++	REG_L	t3, 0(t2)
++	REG_S	t3, 0(t0)
++	add	t0, t0, __SIZEOF_POINTER__
++	add	t2, t2, __SIZEOF_POINTER__
++	blt	t0, t1, _relocate_copy_to_lower_loop
++	jr	t4
++_relocate_copy_to_upper:
++	ble	t3, t0, _relocate_copy_to_upper_loop
++	lla	t2, _boot_status
++	BRANGE	t0, t3, t2, _start_hang
++	lla	t2, _relocate
++	lla	t5, _relocate_done
++	BRANGE	t0, t3, t2, _start_hang
++	BRANGE	t0, t3, t5, _start_hang
++	BRANGE	t2, t5, t0, _start_hang
++_relocate_copy_to_upper_loop:
++	add	t3, t3, -__SIZEOF_POINTER__
++	add	t1, t1, -__SIZEOF_POINTER__
++	REG_L	t2, 0(t3)
++	REG_S	t2, 0(t1)
++	blt	t0, t1, _relocate_copy_to_upper_loop
++	jr	t4
++_wait_relocate_copy_done:
++	lla	t0, _fw_start
++	li	t1, FW_TEXT_START
++	beq	t0, t1, _wait_for_boot_hart
++	lla	t2, _boot_status
++	lla	t3, _wait_for_boot_hart
++	sub	t3, t3, t0
++	add	t3, t3, t1
++1:
++	/* waitting for relocate copy done (_boot_status == 1) */
++	li	t4, BOOT_STATUS_RELOCATE_DONE
++	REG_L	t5, 0(t2)
++	/* Reduce the bus traffic so that boot hart may proceed faster */
++	nop
++	nop
++	nop
++	bgt     t4, t5, 1b
++	jr	t3
++#endif
+ _relocate_done:
++
++	/*
++	 * Mark relocate copy done
++	 * Use _boot_status copy relative to the load address
++	 */
++	lla	t0, _boot_status
++#ifndef FW_PIC
++	add	t0, t0, t6
++#endif
++	li	t1, BOOT_STATUS_RELOCATE_DONE
++	REG_S	t1, 0(t0)
++	fence	rw, rw
++
+ 	/* At this point we are running from link address */
+ 
+ 	/* Reset all registers except ra, a0, a1, a2, a3 and a4 for boot HART */
+diff --git a/firmware/objects.mk b/firmware/objects.mk
+index bfec4671..5762cae3 100644
+--- a/firmware/objects.mk
++++ b/firmware/objects.mk
+@@ -13,6 +13,17 @@ firmware-cflags-y +=
+ firmware-asflags-y +=
+ firmware-ldflags-y +=
+ 
++ifndef FW_PIC
++FW_PIC := $(OPENSBI_LD_PIE)
++endif
++
++ifeq ($(FW_PIC),y)
++firmware-genflags-y +=	-DFW_PIC
++firmware-asflags-y  +=	-fpic
++firmware-cflags-y   +=	-fPIE -pie
++firmware-ldflags-y  +=	-Wl,--no-dynamic-linker -Wl,-pie
++endif
++
+ ifdef FW_TEXT_START
+ firmware-genflags-y += -DFW_TEXT_START=$(FW_TEXT_START)
+ else
+-- 
+2.43.0
+

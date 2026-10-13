@@ -1,0 +1,283 @@
+From 664085045c9429e2456a3d086fbe64d2f3f2a0d7 Mon Sep 17 00:00:00 2001
+From: Ludwig Rydberg <ludwig.rydberg@gaisler.com>
+Date: Thu, 23 May 2024 09:11:42 +0200
+Subject: [PATCH 007/103] watchdog: Add GRWATCHDOG watchdog driver
+
+A GRWATCHDOG core implements a watchdog timer intended to detect
+when a processor has crashed or become non-responsive.
+The timer consists of a down-counter, that runs in a separate clock
+domain from the on-chip bus system.
+
+It is assumed by the driver that the GRWATCHDOG watchdog is already
+running on boot and it is not possible to start/stop the timer.
+
+The GRWATCHDOG watchdog has a max hardware timeout which is system
+specific. The driver requires that the max hardware timeout is
+provided in the device tree property "gaisler,max_hw_timeout_ms".
+
+Signed-off-by: Ludwig Rydberg <ludwig.rydberg@gaisler.com>
+---
+ drivers/watchdog/Kconfig          |  11 ++
+ drivers/watchdog/Makefile         |   2 +
+ drivers/watchdog/grwatchdog_wdt.c | 214 ++++++++++++++++++++++++++++++
+ 3 files changed, 227 insertions(+)
+ create mode 100644 drivers/watchdog/grwatchdog_wdt.c
+
+diff --git a/drivers/watchdog/Kconfig b/drivers/watchdog/Kconfig
+index f81705f8539a..ff2d2955165b 100644
+--- a/drivers/watchdog/Kconfig
++++ b/drivers/watchdog/Kconfig
+@@ -2135,6 +2135,17 @@ config SH_WDT
+ 
+ # SPARC Architecture
+ 
++config GRWATCHDOG_WDT
++	bool "Frontgrade Gaisler GRWATCHDOG Watchdog"
++	depends on OF && SPARC32
++	select WATCHDOG_CORE
++	help
++	  Support for the GRWATCHDOG watchdog timer.
++	  The GRWATCHDOG core implements a watchdog timer intended to detect
++	  when a processor has crashed or become non-responsive.
++
++	  Say 'Y' here to enable the GRWATCHDOG watchdog timer.
++
+ # SPARC64 Architecture
+ 
+ config WATCHDOG_CP1XXX
+diff --git a/drivers/watchdog/Makefile b/drivers/watchdog/Makefile
+index 8411626fa162..2d41a65d1ce5 100644
+--- a/drivers/watchdog/Makefile
++++ b/drivers/watchdog/Makefile
+@@ -207,6 +207,8 @@ obj-$(CONFIG_SH_WDT) += shwdt.o
+ 
+ # SPARC Architecture
+ 
++obj-$(CONFIG_GRWATCHDOG_WDT)   += grwatchdog_wdt.o
++
+ # SPARC64 Architecture
+ 
+ obj-$(CONFIG_WATCHDOG_RIO)		+= riowd.o
+diff --git a/drivers/watchdog/grwatchdog_wdt.c b/drivers/watchdog/grwatchdog_wdt.c
+new file mode 100644
+index 000000000000..dcfdcacc1f1f
+--- /dev/null
++++ b/drivers/watchdog/grwatchdog_wdt.c
+@@ -0,0 +1,214 @@
++// SPDX-License-Identifier: GPL-2.0
++/*
++ * Frontgrade Gaisler GRWATCHDOG watchdog driver
++ *
++ * 2024 (c) Frontgrade Gaisler AB
++ *
++ * Contributors:
++ * - Ludwig Rydberg <ludwig.rydberg@gaisler.com>
++ */
++#include <linux/kernel.h>
++#include <linux/module.h>
++#include <linux/bitfield.h>
++#include <linux/bits.h>
++#include <linux/interrupt.h>
++#include <linux/io.h>
++#include <linux/kernel.h>
++#include <linux/of.h>
++#include <linux/of_address.h>
++#include <linux/of_irq.h>
++#include <linux/platform_device.h>
++#include <linux/watchdog.h>
++
++#define DRV_NAME "grwatchdog"
++#define DEFAULT_TIMEOUT 30
++#define GRWATCHDOG_IDENTITY "GRWATCHDOG Watchdog"
++#define GRWATCHDOG_CHAL_RESP_BITMASK GENMASK(7, 0)
++#define GRWATCHDOG_TRIGGERED BIT(9)
++#define GRWATCHDOG_IRQ_EN BIT(0)
++#define to_grwatchdog_wdt(_wdog) \
++	container_of(_wdog, struct grwatchdog_wdt, wdog)
++
++struct grwatchdog_wdt_registers {
++	u32 conf;	/* 0x00 */
++	u32 ctrl;	/* 0x04 */
++	u32 status;	/* 0x08 */
++	u32 resp;	/* 0x0C */
++};
++
++struct grwatchdog_wdt {
++	struct watchdog_device  wdog;
++	struct device           *dev;
++	struct grwatchdog_wdt_registers __iomem *regs;
++};
++
++static struct watchdog_info grwatchdog_wdt_info = {
++	.options	= WDIOF_KEEPALIVEPING | WDIOF_SETTIMEOUT,
++	.identity	= GRWATCHDOG_IDENTITY,
++};
++
++static struct watchdog_info grwatchdog_wdt_pretimeout_info = {
++	.options	= WDIOF_KEEPALIVEPING
++		| WDIOF_SETTIMEOUT
++		| WDIOF_PRETIMEOUT,
++	.identity	= GRWATCHDOG_IDENTITY,
++};
++
++static inline u32 grwatchdog_wdt_read_reg(u32 __iomem *reg)
++{
++	return ioread32be(reg);
++}
++
++static inline void grwatchdog_wdt_write_reg(u32 __iomem *reg, unsigned long val)
++{
++	iowrite32be(val, reg);
++}
++
++static inline void grwatchdog_wdt_ping(struct watchdog_device *wdog)
++{
++	struct grwatchdog_wdt *wdev = to_grwatchdog_wdt(wdog);
++	struct grwatchdog_wdt_registers __iomem *regs = wdev->regs;
++	unsigned long wdt_status, wdt_resp;
++	u8 chal, resp;
++
++	/* Read the challenge from the status register */
++	wdt_status = grwatchdog_wdt_read_reg(&regs->status);
++	chal = FIELD_GET(GRWATCHDOG_CHAL_RESP_BITMASK, wdt_status);
++
++	/* Calculate the response by rotating the value two bit positions to
++	 * the left and inverting the lower two bits:
++	 */
++	resp = ((chal & 0x3f) << 2) | ((~chal & 0xc0) >> 6);
++
++	/* Update the response */
++	wdt_resp = grwatchdog_wdt_read_reg(&regs->resp);
++	wdt_resp &= ~GRWATCHDOG_CHAL_RESP_BITMASK;
++	wdt_resp |= FIELD_PREP(GRWATCHDOG_CHAL_RESP_BITMASK, resp);
++
++	grwatchdog_wdt_write_reg(&regs->resp, wdt_resp);
++}
++
++static int grwatchdog_wdt_start(struct watchdog_device *wdog)
++{
++	grwatchdog_wdt_ping(wdog);
++
++	return 0;
++}
++
++static irqreturn_t grwatchdog_wdt_interrupt(int irq, void *data)
++{
++	struct grwatchdog_wdt *wdev = data;
++	unsigned long wdt_status;
++
++	wdt_status = grwatchdog_wdt_read_reg(&wdev->regs->status);
++
++	if (test_bit(GRWATCHDOG_TRIGGERED, &wdt_status)) {
++		watchdog_notify_pretimeout(&wdev->wdog);
++		return IRQ_HANDLED;
++	}
++
++	return IRQ_NONE;
++}
++
++static const struct watchdog_ops grwatchdog_wdt_ops = {
++	.owner = THIS_MODULE,
++	.start = grwatchdog_wdt_start,
++};
++
++static int grwatchdog_wdt_probe(struct platform_device *pdev)
++{
++	struct device *dev = &pdev->dev;
++	struct grwatchdog_wdt *wdev;
++	unsigned long wdt_ctrl;
++	u32 max_hw_timeout_ms;
++	int ret, irq;
++
++	wdev = devm_kzalloc(dev, sizeof(*wdev), GFP_KERNEL);
++	if (!wdev)
++		return -ENOMEM;
++
++	wdev->regs = devm_of_iomap(dev, dev->of_node, 0, NULL);
++	if (IS_ERR(wdev->regs)) {
++		dev_err(dev, "failed to iomap registers\n");
++		return PTR_ERR(wdev->regs);
++	}
++
++	if (of_property_read_u32(dev->of_node, "gaisler,max-hw-timeout-ms",
++				 &max_hw_timeout_ms) < 0) {
++		dev_err(dev, "gaisler,max-hw-timeout-ms not specified!\n");
++		ret = -EINVAL;
++		return ret;
++	}
++
++	wdev->wdog.info = &grwatchdog_wdt_info;
++
++	irq = platform_get_irq_optional(pdev, 0);
++	if (irq > 0) {
++		ret = devm_request_irq(dev, irq, grwatchdog_wdt_interrupt,
++				       IRQF_SHARED, DRV_NAME, wdev);
++		if (ret) {
++			dev_err(dev, "failed to request IRQ\n");
++			return ret;
++		}
++
++		/* Enable Watchdog triggered interrupt */
++		wdt_ctrl = grwatchdog_wdt_read_reg(&wdev->regs->ctrl);
++		set_bit(GRWATCHDOG_IRQ_EN, &wdt_ctrl);
++		grwatchdog_wdt_write_reg(&wdev->regs->ctrl, wdt_ctrl);
++		/* Re-assign watchdog info now when pretimeout is supported. */
++		wdev->wdog.info = &grwatchdog_wdt_pretimeout_info;
++	}
++
++	wdev->dev = dev;
++	wdev->wdog.parent = &pdev->dev;
++	wdev->wdog.ops = &grwatchdog_wdt_ops;
++	wdev->wdog.timeout = DEFAULT_TIMEOUT;
++	wdev->wdog.max_hw_heartbeat_ms = max_hw_timeout_ms;
++
++	/* The watchdog is already running and it can't be stopped */
++	watchdog_set_nowayout(&wdev->wdog, true);
++	set_bit(WDOG_HW_RUNNING, &wdev->wdog.status);
++
++	watchdog_init_timeout(&wdev->wdog, 0, wdev->dev);
++
++	platform_set_drvdata(pdev, wdev);
++
++	/* Ping the watchdog once before registration as this driver
++	 * is registered earlier (arch_initcall) than the watchdog framework.
++	 * Hence, leaving the watchdog unattended for some time until the
++	 * deferred registration of the device is handled by the framework.
++	 */
++	grwatchdog_wdt_ping(&wdev->wdog);
++
++	ret = devm_watchdog_register_device(dev, &wdev->wdog);
++	if (ret)
++		return ret;
++
++	dev_info(dev, "%s is now enabled.\n", wdev->wdog.info->identity);
++
++	return ret;
++}
++
++static const struct of_device_id grwatchdog_wdt_of_match[] = {
++	{ .compatible = "gaisler,grwatchdog-wdt", },
++	{ },
++};
++MODULE_DEVICE_TABLE(of, grwatchdog_wdt_of_match);
++
++static struct platform_driver grwatchdog_wdt_driver = {
++	.probe		= grwatchdog_wdt_probe,
++	.driver		= {
++		.name	= DRV_NAME,
++		.of_match_table = grwatchdog_wdt_of_match,
++	},
++};
++
++static int __init grwatchdog_wdt_arch_init(void)
++{
++	return platform_driver_register(&grwatchdog_wdt_driver);
++}
++arch_initcall_sync(grwatchdog_wdt_arch_init);
++
++MODULE_AUTHOR("Frontgrade Gaisler AB");
++MODULE_DESCRIPTION("GRWATCHDOG Watchdog Driver");
++MODULE_LICENSE("GPL");
+-- 
+2.35.3
+

@@ -1,0 +1,74 @@
+From 652d8a0ee79890b232d019bd3186e4679f1fea53 Mon Sep 17 00:00:00 2001
+From: Andreas Larsson <andreas@gaisler.com>
+Date: Wed, 20 Sep 2023 09:04:45 +0200
+Subject: [PATCH 028/103] greth: Limit usage to given phy address when
+ fixed-phy-addr property is present
+
+---
+ drivers/net/ethernet/aeroflex/greth.c | 13 +++++++++++++
+ drivers/net/ethernet/aeroflex/greth.h |  1 +
+ 2 files changed, 14 insertions(+)
+
+diff --git a/drivers/net/ethernet/aeroflex/greth.c b/drivers/net/ethernet/aeroflex/greth.c
+index 602878e4ba20..3d210c424c6a 100644
+--- a/drivers/net/ethernet/aeroflex/greth.c
++++ b/drivers/net/ethernet/aeroflex/greth.c
+@@ -1164,6 +1164,9 @@ static int greth_mdio_read(struct mii_bus *bus, int phy, int reg)
+ 	struct greth_private *greth = bus->priv;
+ 	int data;
+ 
++	if (greth->fixed_phy_addr >= 0 && phy != greth->fixed_phy_addr)
++		return 0xFFFF;
++
+ 	if (!wait_for_mdio(greth))
+ 		return -EBUSY;
+ 
+@@ -1185,6 +1188,9 @@ static int greth_mdio_write(struct mii_bus *bus, int phy, int reg, u16 val)
+ {
+ 	struct greth_private *greth = bus->priv;
+ 
++	if (greth->fixed_phy_addr >= 0 && phy != greth->fixed_phy_addr)
++		return 0;
++
+ 	if (!wait_for_mdio(greth))
+ 		return -EBUSY;
+ 
+@@ -1341,9 +1347,11 @@ static int greth_mdio_init(struct greth_private *greth)
+ /* Initialize the GRETH MAC */
+ static int greth_of_probe(struct platform_device *ofdev)
+ {
++	struct device_node *np = ofdev->dev.of_node;
+ 	struct net_device *dev;
+ 	struct greth_private *greth;
+ 	struct greth_regs *regs;
++	u32 fixed_phy_addr;
+ 
+ 	int i;
+ 	int err;
+@@ -1430,6 +1438,11 @@ static int greth_of_probe(struct platform_device *ofdev)
+ 	/* Check if MAC can handle MDIO interrupts */
+ 	greth->mdio_int_en = (tmp >> 26) & 1;
+ 
++	if (!of_property_read_u32(np, "fixed-phy-addr", &fixed_phy_addr))
++		greth->fixed_phy_addr = fixed_phy_addr;
++	else
++		greth->fixed_phy_addr = -1;
++
+ 	err = greth_mdio_init(greth);
+ 	if (err) {
+ 		if (netif_msg_probe(greth))
+diff --git a/drivers/net/ethernet/aeroflex/greth.h b/drivers/net/ethernet/aeroflex/greth.h
+index 589dee5647db..9929d0e31120 100644
+--- a/drivers/net/ethernet/aeroflex/greth.h
++++ b/drivers/net/ethernet/aeroflex/greth.h
+@@ -131,6 +131,7 @@ struct greth_private {
+ 	unsigned int link;
+ 	unsigned int speed;
+ 	unsigned int duplex;
++	int fixed_phy_addr;
+ 
+ 	u32 msg_enable;
+ 
+-- 
+2.35.3
+

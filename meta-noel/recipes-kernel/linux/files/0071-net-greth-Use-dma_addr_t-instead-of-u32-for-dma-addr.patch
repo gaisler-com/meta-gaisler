@@ -1,0 +1,76 @@
+From 203c80100f99b31b74ff73247a299df82e564210 Mon Sep 17 00:00:00 2001
+From: Ludwig Rydberg <ludwig.rydberg@gaisler.com>
+Date: Wed, 17 Sep 2025 09:09:08 +0200
+Subject: [PATCH 071/103] net: greth: Use dma_addr_t instead of u32 for dma
+ addresses
+
+Use the dma_addr_t to allow for 64-bit addresses which is supported
+by GRETH2 of the GRLIB IP core library.
+
+Signed-off-by: Ludwig Rydberg <ludwig.rydberg@gaisler.com>
+---
+ drivers/net/ethernet/aeroflex/greth_main.c | 15 +++++++++------
+ 1 file changed, 9 insertions(+), 6 deletions(-)
+
+diff --git a/drivers/net/ethernet/aeroflex/greth_main.c b/drivers/net/ethernet/aeroflex/greth_main.c
+index b3c702eff6ae..ee4c06a33daf 100644
+--- a/drivers/net/ethernet/aeroflex/greth_main.c
++++ b/drivers/net/ethernet/aeroflex/greth_main.c
+@@ -237,7 +237,7 @@ static void greth_clean_rings(struct greth_private *greth)
+ static int greth_init_rings(struct greth_private *greth)
+ {
+ 	struct sk_buff *skb;
+-	u32 dma_addr;
++	dma_addr_t dma_addr;
+ 	void *bpd;
+ 	int i;
+ 
+@@ -400,9 +400,10 @@ greth_start_xmit(struct sk_buff *skb, struct net_device *dev)
+ 	struct greth_hw_txbd_enable_params tx_params = {0};
+ 	struct greth_private *greth = netdev_priv(dev);
+ 	int err = NETDEV_TX_OK;
++	dma_addr_t dma_addr;
+ 	unsigned long flags;
+-	u32 dma_addr, ctrl;
+ 	void *bdp;
++	u32 ctrl;
+ 
+ 	/* Clean TX Ring */
+ 	greth_clean_tx(greth->netdev);
+@@ -473,7 +474,7 @@ greth_start_xmit_gbit(struct sk_buff *skb, struct net_device *dev)
+ 	struct greth_private *greth = netdev_priv(dev);
+ 	int curr_tx, nr_frags, i, err = NETDEV_TX_OK;
+ 	unsigned long flags;
+-	u32 dma_addr;
++	dma_addr_t dma_addr;
+ 	u16 tx_last;
+ 	void *bdp;
+ 
+@@ -750,10 +751,11 @@ static int greth_rx(struct net_device *dev, int limit)
+ {
+ 	struct greth_hw_rxbd_errors errors = {0};
+ 	struct greth_private *greth;
+-	struct sk_buff *skb;
+ 	int pkt_len, bad, count;
+-	u32 status, dma_addr;
++	struct sk_buff *skb;
++	dma_addr_t dma_addr;
+ 	unsigned long flags;
++	u32 status;
+ 	void *bdp;
+ 
+ 	greth = netdev_priv(dev);
+@@ -846,8 +848,9 @@ static int greth_rx_gbit(struct net_device *dev, int limit)
+ 	struct sk_buff *skb, *newskb;
+ 	struct greth_private *greth;
+ 	int pkt_len, bad, count = 0;
+-	u32 status, dma_addr;
++	dma_addr_t dma_addr;
+ 	unsigned long flags;
++	u32 status;
+ 	void *bdp;
+ 
+ 	greth = netdev_priv(dev);
+-- 
+2.35.3
+
