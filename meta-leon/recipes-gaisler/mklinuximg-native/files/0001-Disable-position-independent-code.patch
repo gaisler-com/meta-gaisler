@@ -1,0 +1,27 @@
+From b5655bd04ef0d8c21412a251b9ff8013c8ab7028 Mon Sep 17 00:00:00 2001
+From: Lucian Banu <banulucian@gmail.com>
+Date: Mon, 22 Jul 2024 15:59:33 +0300
+Subject: [PATCH] Disable-position-independent-code
+
+Upstream-Status: Pending
+
+mklinuximg builds a freestanding static loader, which cannot be position
+independent. Host toolchains that default to -fpie break it, so force
+-fno-pie. Not submitted upstream yet.
+---
+ src/Makefile | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
+
+diff --git a/src/Makefile b/src/Makefile
+index 36b6a76..ea7404a 100644
+--- a/src/Makefile
++++ b/src/Makefile
+@@ -11,7 +11,7 @@ TOPDIR:=$(SRCDIR)/..
+ MCFLAGS:= $(CFLAGS) -I$(O)/include -I$(TOPDIR)/include -O2 \
+ 	-static -ffreestanding \
+ 	-fno-zero-initialized-in-bss -fno-stack-protector \
+-	-g -Wall
++	-g -Wall -fno-pie
+ 
+ # Can be overridden
+ MCPU=leon3

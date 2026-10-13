@@ -1,0 +1,31 @@
+From a7fd309daad3a59b5f9e1b0df18594bca29273ec Mon Sep 17 00:00:00 2001
+From: Ludwig Rydberg <ludwig.rydberg@gaisler.com>
+Date: Tue, 11 Nov 2025 13:13:01 +0100
+Subject: [PATCH 142/204] net: greth: Use ioread when reading hardware
+ registers in get_regs
+
+Use the register load macro when accessing hardware registers
+in the ethtool operation get_regs instead of using the read
+function intended for reading descriptor fields.
+
+Signed-off-by: Ludwig Rydberg <ludwig.rydberg@gaisler.com>
+---
+ drivers/net/ethernet/aeroflex/greth.c | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
+
+diff --git a/drivers/net/ethernet/aeroflex/greth.c b/drivers/net/ethernet/aeroflex/greth.c
+index 8a4b74d2d0d3..0c5893937944 100644
+--- a/drivers/net/ethernet/aeroflex/greth.c
++++ b/drivers/net/ethernet/aeroflex/greth.c
+@@ -1135,7 +1135,7 @@ static void greth_get_regs(struct net_device *dev, struct ethtool_regs *regs, vo
+ 	u32 *buff = p;
+ 
+ 	for (i = 0; i < sizeof(struct greth_regs) / sizeof(u32); i++)
+-		buff[i] = greth_read_bd(&greth_regs[i]);
++		buff[i] = GRETH_REGLOAD(greth_regs[i]);
+ }
+ 
+ static const struct ethtool_ops greth_ethtool_ops = {
+-- 
+2.47.3
+

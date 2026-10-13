@@ -1,0 +1,32 @@
+#!/bin/sh
+
+set -e
+
+PT=$(cd "$(dirname "$0")" && set -- gdb-*/gdb/testsuite && cd "$1" && pwd)
+
+export DEJAGNU="$PT/site.exp"
+
+cd $PT
+
+# Run configure and build the prereqs. if are needed
+if [ ! -f $DEJAGNU ]; then
+    ./configure
+    make site.exp
+fi
+
+# Execute the tests
+./gdb-execute-suite.sh "./gdb-suites.txt"
+
+# The harness above leaves per-suite results under gdb-results/ for offline
+# analysis and prints nothing ptest-runner understands. Summarise the .sum
+# files it produced so this is also usable as a plain ptest. Delete this block
+# if you only want the gdb-results/ tree.
+find ./gdb-results -name '*.sum' -exec cat {} + 2>/dev/null | sed -n \
+    -e 's/^PASS: /PASS: /p' \
+    -e 's/^XFAIL: /PASS: /p' \
+    -e 's/^KFAIL: /PASS: /p' \
+    -e 's/^FAIL: /FAIL: /p' \
+    -e 's/^XPASS: /FAIL: /p' \
+    -e 's/^UNRESOLVED: /FAIL: /p' \
+    -e 's/^UNTESTED: /SKIP: /p' \
+    -e 's/^UNSUPPORTED: /SKIP: /p'

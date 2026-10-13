@@ -1,0 +1,134 @@
+From 6d1a3e8d1fc6bf29926879225e2494c6cf590ae6 Mon Sep 17 00:00:00 2001
+From: Ludwig Rydberg <ludwig.rydberg@gaisler.com>
+Date: Fri, 31 Jan 2025 10:52:10 +0100
+Subject: [PATCH 124/204] gpio: grgpio: Fix possible circular locking
+ dependency
+
+A splat was triggered when running and changing the pin state:
+ gpiomon -r 1 0
+
+Fixed by calling generic_handle_irq without the lock acquired.
+
+======================================================
+WARNING: possible circular locking dependency detected
+6.13.0 #9 Not tainted
+------------------------------------------------------
+swapper/0/0 is trying to acquire lock:
+f08aae70 (&irq_desc_lock_class){-...}-{2:2}, at:
+handle_simple_irq+0xc/0x104
+
+but task is already holding lock:
+f238d2b4 (&gc->bgpio_lock){-...}-{2:2}, at: grgpio_irq_handler+0xc/0xc8
+
+which lock already depends on the new lock.
+
+the existing dependency chain (in reverse order) is:
+
+-> #1 (&gc->q){-...}-{2:2}:
+       grgpio_irq_set_type+0x40/0xf0
+       __irq_set_trigger+0x60/0x16c
+       __setup_irq+0x408/0x760
+       request_threaded_irq+0xbc/0x184
+       gpio_ioctl+0x5cc/0x6ec
+       sys_ioctl+0x2c8/0xcf4
+       do_syscall+0x34/0x40
+       0x501a85e0
+
+-> #0 (&irq_desc_lock_class){-...}-{2:2}:
+       lock_acquire+0x138/0x404
+       _raw_spin_lock+0x24/0x34
+       handle_simple_irq+0xc/0x104
+       generic_handle_irq+0x3c/0x4c
+       grgpio_irq_handler+0x94/0xc8
+       __handle_irq_event_percpu+0xb0/0x394
+       handle_irq_event+0x30/0xac
+       handle_simple_irq+0xbc/0x104
+       generic_handle_irq+0x3c/0x4c
+       generic_handle_irq+0x3c/0x4c
+       handler_irq+0x7c/0xd8
+       patch_handler_irq+0x8/0x30
+       pmc_leon_idle+0x4/0x14
+       arch_cpu_idle+0x18/0x28
+       default_idle_call+0x98/0x3c8
+       do_idle+0xc0/0x17c
+       cpu_startup_entry+0x28/0x34
+       rest_init+0x1c4/0x1d0
+       start_kernel+0x828/0x834
+       sparc32_start_kernel+0x140/0x14c
+       continue_boot+0x32c/0x33c
+       0x0
+
+other info that might help us debug this:
+
+ Possible unsafe locking scenario:
+
+       CPU0                    CPU1
+       ----                    ----
+  lock(&gc->bgpio_lock);
+                               lock(&irq_desc_lock_class);
+                               lock(&gc->bgpio_lock);
+  lock(&irq_desc_lock_class);
+
+ *** DEADLOCK ***
+
+1 lock held by swapper/0/0:
+grgpio_irq_handler+0xc/0xc8
+
+stack backtrace:
+CPU: 0 UID: 0 PID: 0 Comm: swapper/0 Not tainted 6.13.0 #9
+[f00a4fa8 :
+print_circular_bug+0x32c/0x3d0 ]
+[f00a51bc :
+check_noncircular+0x170/0x190 ]
+[f00a95c8 :
+__lock_acquire+0x17f0/0x30c8 ]
+[f00abb98 :
+lock_acquire+0x138/0x404 ]
+[f0705c3c :
+_raw_spin_lock+0x24/0x34 ]
+[f00c07b4 :
+handle_simple_irq+0xc/0x104 ]
+[f00bafa4 :
+generic_handle_irq+0x3c/0x4c ]
+[f03c98ec :
+grgpio_irq_handler+0x94/0xc8 ]
+[f00bc138 :
+__handle_irq_event_percpu+0xb0/0x394 ]
+[f00bc48c :
+handle_irq_event+0x30/0xac ]
+[f00c0864 :
+handle_simple_irq+0xbc/0x104 ]
+[f00bafa4 :
+generic_handle_irq+0x3c/0x4c ]
+[f00bafa4 :
+generic_handle_irq+0x3c/0x4c ]
+[f00170ac :
+handler_irq+0x7c/0xd8 ]
+[f0014a80 :
+patch_handler_irq+0x8/0x30 ]
+[f00169b0 :
+pmc_leon_idle+0x4/0x14 ]
+
+Signed-off-by: Ludwig Rydberg <ludwig.rydberg@gaisler.com>
+---
+ drivers/gpio/gpio-grgpio.c | 2 ++
+ 1 file changed, 2 insertions(+)
+
+diff --git a/drivers/gpio/gpio-grgpio.c b/drivers/gpio/gpio-grgpio.c
+index 169f33c41c59..0aa3daf8aa70 100644
+--- a/drivers/gpio/gpio-grgpio.c
++++ b/drivers/gpio/gpio-grgpio.c
+@@ -210,8 +210,10 @@ static irqreturn_t grgpio_irq_handler(int irq, void *dev)
+ 
+ 		if (priv->imask & BIT(i) && lirq->index >= 0 &&
+ 		    priv->uirqs[lirq->index].uirq == irq) {
++			raw_spin_unlock_irqrestore(&priv->gc.bgpio_lock, flags);
+ 			generic_handle_irq(lirq->irq);
+ 			match = 1;
++			raw_spin_lock_irqsave(&priv->gc.bgpio_lock, flags);
+ 		}
+ 	}
+ 
+-- 
+2.47.3
+

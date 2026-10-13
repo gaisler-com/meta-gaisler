@@ -1,0 +1,170 @@
+From 5388b32f23e5b1d99e4212ae21e4e659bf7b0925 Mon Sep 17 00:00:00 2001
+From: Lucian Banu <banulucian@gmail.com>
+Date: Fri, 2 Oct 2026 12:15:14 +0000
+Subject: [PATCH] Added LEON arch support
+
+Treat __leon__ as its own arch rather than falling into the SPARC64 case:
+LEON is SPARC V8 and has neither the V9 memory model nor its atomics.
+
+The uatomic header only declares the architecture's atomic capabilities and
+defers to urcu/uatomic/generic.h. With -mcpu=leon3 or -mcpu=leon5, GCC emits
+"casa [reg] 0xa" inline for the __sync builtins generic.h uses, so a
+hand-written implementation would only duplicate what the compiler already
+gets right, and it would have to be kept in step with the uatomic API.
+
+Upstream-Status: Pending
+---
+ include/Makefile.am         |  2 ++
+ include/urcu/arch.h         |  5 +++++
+ include/urcu/arch/leon.h    | 40 +++++++++++++++++++++++++++++++++++++
+ include/urcu/uatomic.h      |  2 ++
+ include/urcu/uatomic/leon.h | 39 ++++++++++++++++++++++++++++++++++++
+ 5 files changed, 88 insertions(+)
+ create mode 100644 include/urcu/arch/leon.h
+ create mode 100644 include/urcu/uatomic/leon.h
+
+diff --git a/include/Makefile.am b/include/Makefile.am
+index 5522e3b..751e803 100644
+--- a/include/Makefile.am
++++ b/include/Makefile.am
+@@ -20,6 +20,7 @@ nobase_include_HEADERS = \
+ 	urcu/arch/riscv.h \
+ 	urcu/arch/s390.h \
+ 	urcu/arch/sparc64.h \
++	urcu/arch/leon.h \
+ 	urcu/arch/tile.h \
+ 	urcu/arch/x86.h \
+ 	urcu/assert.h \
+@@ -83,6 +84,7 @@ nobase_include_HEADERS = \
+ 	urcu/uatomic/riscv.h \
+ 	urcu/uatomic/s390.h \
+ 	urcu/uatomic/sparc64.h \
++	urcu/uatomic/leon.h \
+ 	urcu/uatomic/tile.h \
+ 	urcu/uatomic/uassert.h \
+ 	urcu/uatomic/x86.h \
+diff --git a/include/urcu/arch.h b/include/urcu/arch.h
+index 5147d30..1d9022c 100644
+--- a/include/urcu/arch.h
++++ b/include/urcu/arch.h
+@@ -88,8 +88,13 @@
+ 
+ #elif (defined(__sparc__) || defined(__sparc) || defined(__sparc64__))
+ 
++#ifdef __leon__
++#define URCU_ARCH_LEON 1
++#include <urcu/arch/leon.h>
++#else
+ #define URCU_ARCH_SPARC64 1
+ #include <urcu/arch/sparc64.h>
++#endif
+ 
+ #elif (defined(__alpha__) || defined(__alpha))
+ 
+diff --git a/include/urcu/arch/leon.h b/include/urcu/arch/leon.h
+new file mode 100644
+index 0000000..1bab3de
+--- /dev/null
++++ b/include/urcu/arch/leon.h
+@@ -0,0 +1,40 @@
++#ifndef _URCU_ARCH_LEON_H
++#define _URCU_ARCH_LEON_H
++
++#include <urcu/compiler.h>
++#include <urcu/config.h>
++#include <urcu/syscall-compat.h>
++
++#ifdef __cplusplus
++extern "C" {
++#endif
++
++/*
++ * On Linux, define the membarrier system call number if not yet available in
++ * the system headers.
++ */
++#if (defined(__linux__) && !defined(__NR_membarrier))
++#define __NR_membarrier 351
++#endif
++
++#define CAA_CACHE_LINE_SIZE 256
++
++/*
++ * For LEON (SPARC v8), we use `flush` to ensure memory synchronization.
++ * Note that `flush` might not provide the same fine-grained control
++ * as SPARC v9's `membar`, but it achieves a basic memory barrier effect.
++ */
++
++#define membar_safe() __asm__ __volatile__("flush\n\t" : : : "memory")
++
++#define cmm_mb() membar_safe()
++#define cmm_rmb() membar_safe()
++#define cmm_wmb() membar_safe()
++
++#ifdef __cplusplus
++}
++#endif
++
++#include <urcu/arch/generic.h>
++
++#endif /* _URCU_ARCH_LEON_H */
+diff --git a/include/urcu/uatomic.h b/include/urcu/uatomic.h
+index 1af3cd8..41b3baf 100644
+--- a/include/urcu/uatomic.h
++++ b/include/urcu/uatomic.h
+@@ -75,6 +75,8 @@ static inline int cmm_to_c11(int mo)
+ #include <urcu/uatomic/s390.h>
+ #elif defined(URCU_ARCH_SPARC64)
+ #include <urcu/uatomic/sparc64.h>
++#elif defined(URCU_ARCH_LEON)
++#include <urcu/uatomic/leon.h>
+ #elif defined(URCU_ARCH_ALPHA)
+ #include <urcu/uatomic/alpha.h>
+ #elif defined(URCU_ARCH_IA64)
+diff --git a/include/urcu/uatomic/leon.h b/include/urcu/uatomic/leon.h
+new file mode 100644
+index 0000000..6a270a0
+--- /dev/null
++++ b/include/urcu/uatomic/leon.h
+@@ -0,0 +1,39 @@
++// SPDX-FileCopyrightText: 2024 Lucian Banu <banulucian@gmail.com>
++//
++// SPDX-License-Identifier: LGPL-2.1-or-later
++
++#ifndef _URCU_ARCH_UATOMIC_LEON_H
++#define _URCU_ARCH_UATOMIC_LEON_H
++
++#include <urcu/compiler.h>
++#include <urcu/system.h>
++
++#ifdef __cplusplus
++extern "C" {
++#endif
++
++/*
++ * LEON is SPARC V8. CASA gives a 32-bit compare-and-swap on LEON3 and later;
++ * there is no CASX, so no 64-bit atomic, and SPARC has no byte or halfword
++ * compare-and-swap.
++ *
++ * No architecture-specific implementation is provided on purpose. With
++ * -mcpu=leon3 or -mcpu=leon5, GCC emits "casa [reg] 0xa" inline for the
++ * __sync builtins that urcu/uatomic/generic.h is written against, so the
++ * generic implementation already produces the right instruction.
++ */
++/* #define UATOMIC_HAS_ATOMIC_BYTE */
++/* #define UATOMIC_HAS_ATOMIC_SHORT */
++#define UATOMIC_HAS_ATOMIC_INT
++/* No UATOMIC_HAS_ATOMIC_LLONG: SPARC V8 has no CASX. */
++
++/* Must be included after the UATOMIC_HAS_ATOMIC_* defines. */
++#include <urcu/uatomic/uassert.h>
++
++#ifdef __cplusplus
++}
++#endif
++
++#include <urcu/uatomic/generic.h>
++
++#endif /* _URCU_ARCH_UATOMIC_LEON_H */
+-- 
+2.47.3
+

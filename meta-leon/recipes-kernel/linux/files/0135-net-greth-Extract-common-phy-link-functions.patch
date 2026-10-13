@@ -1,0 +1,111 @@
+From 2f1c7dac50740b3f60f224ca8a2675191290f827 Mon Sep 17 00:00:00 2001
+From: Arun Muthusamy <arun.muthusamy@gaisler.com>
+Date: Wed, 26 Mar 2025 15:01:58 +0100
+Subject: [PATCH 135/204] net: greth: Extract common phy link functions
+
+Prepare for adding support for external phydev by extracting
+common functions related to setting link settings and enabling
+autoneg when EDCL is enabled.
+
+Signed-off-by: Arun Muthusamy <arun.muthusamy@gaisler.com>
+---
+ drivers/net/ethernet/aeroflex/greth.c | 62 +++++++++++++++++----------
+ 1 file changed, 40 insertions(+), 22 deletions(-)
+
+diff --git a/drivers/net/ethernet/aeroflex/greth.c b/drivers/net/ethernet/aeroflex/greth.c
+index 993aab3a77fd..1577120a2ee1 100644
+--- a/drivers/net/ethernet/aeroflex/greth.c
++++ b/drivers/net/ethernet/aeroflex/greth.c
+@@ -1273,6 +1273,44 @@ static void greth_link_change(struct net_device *dev)
+ 	}
+ }
+ 
++static void greth_phy_set_link_settings(struct greth_private *greth, struct phy_device *phy_dev)
++{
++	if (!greth || !phy_dev)
++		return;
++
++	if (greth->gbit_mac)
++		phy_set_max_speed(phy_dev, SPEED_1000);
++	else
++		phy_set_max_speed(phy_dev, SPEED_100);
++
++	linkmode_copy(phy_dev->advertising, phy_dev->supported);
++
++	greth->link = 0;
++	greth->speed = 0;
++	greth->duplex = -1;
++}
++
++static void greth_phy_manage_link(struct greth_private *greth)
++{
++	unsigned long timeout;
++
++	if (!greth)
++		return;
++
++	struct net_device *ndev = greth->netdev;
++
++	/* If Ethernet debug link is used make autoneg happen right away */
++	if (greth->edcl) {
++		phy_start_aneg(ndev->phydev);
++		timeout = jiffies + 6*HZ;
++		while (!phy_aneg_done(ndev->phydev) &&
++			time_before(jiffies, timeout)) {
++		}
++		phy_read_status(ndev->phydev);
++		greth_link_change(greth->netdev);
++	}
++}
++
+ static int greth_mdio_probe(struct net_device *dev)
+ {
+ 	struct greth_private *greth = netdev_priv(dev);
+@@ -1296,16 +1334,7 @@ static int greth_mdio_probe(struct net_device *dev)
+ 		return ret;
+ 	}
+ 
+-	if (greth->gbit_mac)
+-		phy_set_max_speed(phy, SPEED_1000);
+-	else
+-		phy_set_max_speed(phy, SPEED_100);
+-
+-	linkmode_copy(phy->advertising, phy->supported);
+-
+-	greth->link = 0;
+-	greth->speed = 0;
+-	greth->duplex = -1;
++	greth_phy_set_link_settings(greth, phy);
+ 
+ 	return 0;
+ }
+@@ -1313,7 +1342,6 @@ static int greth_mdio_probe(struct net_device *dev)
+ static int greth_mdio_init(struct greth_private *greth)
+ {
+ 	int ret;
+-	unsigned long timeout;
+ 	struct net_device *ndev = greth->netdev;
+ 	struct platform_device *pdev = to_platform_device(greth->dev);
+ 	struct resource *res = platform_get_resource(pdev, IORESOURCE_MEM, 0);
+@@ -1348,17 +1376,7 @@ static int greth_mdio_init(struct greth_private *greth)
+ 	}
+ 
+ 	phy_start(ndev->phydev);
+-
+-	/* If Ethernet debug link is used make autoneg happen right away */
+-	if (greth->edcl) {
+-		phy_start_aneg(ndev->phydev);
+-		timeout = jiffies + 6*HZ;
+-		while (!phy_aneg_done(ndev->phydev) &&
+-		       time_before(jiffies, timeout)) {
+-		}
+-		phy_read_status(ndev->phydev);
+-		greth_link_change(greth->netdev);
+-	}
++	greth_phy_manage_link(greth);
+ 
+ 	return 0;
+ 
+-- 
+2.47.3
+

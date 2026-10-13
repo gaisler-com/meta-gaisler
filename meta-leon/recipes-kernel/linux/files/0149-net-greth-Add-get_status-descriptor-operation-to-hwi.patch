@@ -1,0 +1,135 @@
+From fa69fabc06ba219b58eab988f1580f9726455451 Mon Sep 17 00:00:00 2001
+From: Ludwig Rydberg <ludwig.rydberg@gaisler.com>
+Date: Wed, 8 Oct 2025 13:47:10 +0200
+Subject: [PATCH 149/204] net: greth: Add get_status() descriptor operation to
+ hwif
+
+Let the descriptor status word be accesible through hwif to hide the
+descriptor specific layout (which differs between GRETH/GRETH_GBIT and
+GRETH2) from greth main.
+
+Signed-off-by: Ludwig Rydberg <ludwig.rydberg@gaisler.com>
+---
+ drivers/net/ethernet/aeroflex/greth_gbit.c |  9 +++++++++
+ drivers/net/ethernet/aeroflex/greth_hw.h   |  6 ++++++
+ drivers/net/ethernet/aeroflex/greth_main.c | 17 ++++++-----------
+ 3 files changed, 21 insertions(+), 11 deletions(-)
+
+diff --git a/drivers/net/ethernet/aeroflex/greth_gbit.c b/drivers/net/ethernet/aeroflex/greth_gbit.c
+index 49f10caa1c8d..526448ce7b47 100644
+--- a/drivers/net/ethernet/aeroflex/greth_gbit.c
++++ b/drivers/net/ethernet/aeroflex/greth_gbit.c
+@@ -38,6 +38,13 @@ static void greth_gbit_set_rxbd_base(struct greth_hw *self, dma_addr_t addr)
+ 	GRETH_REGSAVE(regs->rx_desc_p, addr);
+ }
+ 
++static u32 greth_gbit_get_status(struct greth_hw *self, void *desc)
++{
++	struct greth_bd *bdp = desc;
++
++	return greth_read_bd(&bdp->stat);
++}
++
+ static int greth_gbit_hw_caps_init(struct greth_hw *self)
+ {
+ 	struct greth_regs __iomem *greth_regs = self->regs;
+@@ -60,9 +67,11 @@ static const struct greth_hwif greth_gbit_hwif = {
+ 	},
+ 	.txbd_ops = {
+ 		.set_bd_base = greth_gbit_set_txbd_base,
++		.get_status = greth_gbit_get_status,
+ 	},
+ 	.rxbd_ops = {
+ 		.set_bd_base = greth_gbit_set_rxbd_base,
++		.get_status = greth_gbit_get_status,
+ 	},
+ };
+ 
+diff --git a/drivers/net/ethernet/aeroflex/greth_hw.h b/drivers/net/ethernet/aeroflex/greth_hw.h
+index c292794e12dd..99a08bb5ff11 100644
+--- a/drivers/net/ethernet/aeroflex/greth_hw.h
++++ b/drivers/net/ethernet/aeroflex/greth_hw.h
+@@ -18,6 +18,7 @@ struct greth_hw_cfg {
+ 
+ struct greth_bd_ops {
+ 	void (*set_bd_base)(struct greth_hw *self, dma_addr_t addr);
++	u32 (*get_status)(struct greth_hw *self, void *desc);
+ };
+ 
+ struct greth_hwif {
+@@ -36,4 +37,9 @@ struct greth_hw {
+ #define GRETH_REGLOAD(a)	    (__raw_readl(&(a)))
+ #define GRETH_REGSAVE(a, v)         (__raw_writel(v, &(a)))
+ 
++static inline u32 greth_read_bd(u32 *bd)
++{
++	return __raw_readl(bd);
++}
++
+ #endif
+diff --git a/drivers/net/ethernet/aeroflex/greth_main.c b/drivers/net/ethernet/aeroflex/greth_main.c
+index 5dfc3326cdb6..c7804304ceac 100644
+--- a/drivers/net/ethernet/aeroflex/greth_main.c
++++ b/drivers/net/ethernet/aeroflex/greth_main.c
+@@ -87,11 +87,6 @@ static inline void greth_write_bd(u32 *bd, u32 val)
+ 	__raw_writel(val, bd);
+ }
+ 
+-static inline u32 greth_read_bd(u32 *bd)
+-{
+-	return __raw_readl(bd);
+-}
+-
+ #define GRETH_REGORIN(a, v)         (GRETH_REGSAVE(a, (GRETH_REGLOAD(a) | (v))))
+ #define GRETH_REGANDIN(a, v)        (GRETH_REGSAVE(a, (GRETH_REGLOAD(a) & (v))))
+ 
+@@ -556,8 +551,8 @@ greth_start_xmit_gbit(struct sk_buff *skb, struct net_device *dev)
+ 
+ 	/* Enable the descriptor chain by enabling the first descriptor */
+ 	bdp = tx_bd_base + greth->tx_next;
+-	greth_write_bd(&bdp->stat,
+-		       greth_read_bd(&bdp->stat) | GRETH_BD_EN);
++	status = greth->hw.hwif->txbd_ops.get_status(&greth->hw, bdp);
++	greth_write_bd(&bdp->stat, status | GRETH_BD_EN);
+ 
+ 	spin_lock_irqsave(&greth->devlock, flags); /*save from poll/irq*/
+ 	greth->tx_next = curr_tx;
+@@ -634,7 +629,7 @@ static void greth_clean_tx(struct net_device *dev)
+ 		bdp = tx_bd_base + greth->tx_last;
+ 		GRETH_REGSAVE(greth->hw.regs->status, GRETH_INT_TE | GRETH_INT_TX);
+ 		mb();
+-		stat = greth_read_bd(&bdp->stat);
++		stat = greth->hw.hwif->txbd_ops.get_status(&greth->hw, bdp);
+ 
+ 		if (unlikely(stat & GRETH_BD_EN))
+ 			break;
+@@ -701,7 +696,7 @@ static void greth_clean_tx_gbit(struct net_device *dev)
+ 
+ 		GRETH_REGSAVE(greth->hw.regs->status, GRETH_INT_TE | GRETH_INT_TX);
+ 		mb();
+-		stat = greth_read_bd(&bdp_last_frag->stat);
++		stat = greth->hw.hwif->txbd_ops.get_status(&greth->hw, bdp_last_frag);
+ 
+ 		if (stat & GRETH_BD_EN)
+ 			break;
+@@ -762,7 +757,7 @@ static int greth_rx(struct net_device *dev, int limit)
+ 		bdp = rx_bd_base + greth->rx_cur;
+ 		GRETH_REGSAVE(greth->hw.regs->status, GRETH_INT_RE | GRETH_INT_RX);
+ 		mb();
+-		status = greth_read_bd(&bdp->stat);
++		status = greth->hw.hwif->rxbd_ops.get_status(&greth->hw, bdp);
+ 
+ 		if (unlikely(status & GRETH_BD_EN)) {
+ 			break;
+@@ -881,7 +876,7 @@ static int greth_rx_gbit(struct net_device *dev, int limit)
+ 		skb = greth->rx_skbuff[greth->rx_cur];
+ 		GRETH_REGSAVE(greth->hw.regs->status, GRETH_INT_RE | GRETH_INT_RX);
+ 		mb();
+-		status = greth_read_bd(&bdp->stat);
++		status = greth->hw.hwif->rxbd_ops.get_status(&greth->hw, bdp);
+ 		bad = 0;
+ 
+ 		if (status & GRETH_BD_EN)
+-- 
+2.47.3
+

@@ -1,0 +1,48 @@
+From b008b15be399f8567a89f611b849727f492e18e0 Mon Sep 17 00:00:00 2001
+From: Ludwig Rydberg <ludwig.rydberg@gaisler.com>
+Date: Thu, 20 Feb 2025 09:08:38 +0100
+Subject: [PATCH 104/204] sparc32: fault: Avoid NULL pointer dereference in
+ fault handler
+
+Add a null pointer check for the return value of search_exception_tables() to
+avoid dereferencing it if no entry is found. Without this check, the
+system will crash silently without providing any fault information to the user.
+
+Fixes: b4edf06c8aaa ("sparc32: switch to generic extables")
+Signed-off-by: Ludwig Rydberg <ludwig.rydberg@gaisler.com>
+---
+ arch/sparc/mm/fault_32.c | 16 +++++++++-------
+ 1 file changed, 9 insertions(+), 7 deletions(-)
+
+diff --git a/arch/sparc/mm/fault_32.c b/arch/sparc/mm/fault_32.c
+index c6153c9d909d..44ac7c3441cc 100644
+--- a/arch/sparc/mm/fault_32.c
++++ b/arch/sparc/mm/fault_32.c
+@@ -229,15 +229,17 @@ asmlinkage void do_sparc_fault(struct pt_regs *regs, int text_fault, int write,
+ 		const struct exception_table_entry *entry;
+ 
+ 		entry = search_exception_tables(regs->pc);
++		if (entry) {
+ #ifdef DEBUG_EXCEPTIONS
+-		printk("Exception: PC<%08lx> faddr<%08lx>\n",
+-		       regs->pc, address);
+-		printk("EX_TABLE: insn<%08lx> fixup<%08x>\n",
+-			regs->pc, entry->fixup);
++			printk("Exception: PC<%08lx> faddr<%08lx>\n",
++			       regs->pc, address);
++			printk("EX_TABLE: insn<%08lx> fixup<%08x>\n",
++				regs->pc, entry->fixup);
+ #endif
+-		regs->pc = entry->fixup;
+-		regs->npc = regs->pc + 4;
+-		return;
++			regs->pc = entry->fixup;
++			regs->npc = regs->pc + 4;
++			return;
++		}
+ 	}
+ 
+ 	unhandled_fault(address, tsk, regs);
+-- 
+2.47.3
+

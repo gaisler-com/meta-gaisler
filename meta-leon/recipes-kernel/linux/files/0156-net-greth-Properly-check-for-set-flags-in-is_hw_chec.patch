@@ -1,0 +1,38 @@
+From 78cd30a5ed76376820c5ce5af75660f36d4b3acb Mon Sep 17 00:00:00 2001
+From: Ludwig Rydberg <ludwig.rydberg@gaisler.com>
+Date: Tue, 9 Dec 2025 22:17:58 +0100
+Subject: [PATCH 156/204] net: greth: Properly check for set flags in
+ is_hw_checksummed()
+
+Check flags within parentheses to avoid unexpected results due to
+precedence when checking if hw has checksummed the descriptor.
+
+Signed-off-by: Ludwig Rydberg <ludwig.rydberg@gaisler.com>
+---
+ drivers/net/ethernet/aeroflex/greth_gbit.c | 6 +++---
+ 1 file changed, 3 insertions(+), 3 deletions(-)
+
+diff --git a/drivers/net/ethernet/aeroflex/greth_gbit.c b/drivers/net/ethernet/aeroflex/greth_gbit.c
+index 5ab7c2d51903..0725ce7e9e2c 100644
+--- a/drivers/net/ethernet/aeroflex/greth_gbit.c
++++ b/drivers/net/ethernet/aeroflex/greth_gbit.c
+@@ -98,13 +98,13 @@ static bool greth_gbit_rxbd_is_hw_checksummed(struct greth_hw *self, u32 status)
+ 	if (status & GRETH_RXBD_IP_FRAG)
+ 		return false;
+ 
+-	if (status & GRETH_RXBD_IP && status & GRETH_RXBD_IP_CSERR)
++	if ((status & GRETH_RXBD_IP) && (status & GRETH_RXBD_IP_CSERR))
+ 		return false;
+ 
+-	if (status & GRETH_RXBD_UDP && status & GRETH_RXBD_UDP_CSERR)
++	if ((status & GRETH_RXBD_UDP) && (status & GRETH_RXBD_UDP_CSERR))
+ 		return false;
+ 
+-	if (status & GRETH_RXBD_TCP && status & GRETH_RXBD_TCP_CSERR)
++	if ((status & GRETH_RXBD_TCP) && (status & GRETH_RXBD_TCP_CSERR))
+ 		return false;
+ 
+ 	return true;
+-- 
+2.47.3
+

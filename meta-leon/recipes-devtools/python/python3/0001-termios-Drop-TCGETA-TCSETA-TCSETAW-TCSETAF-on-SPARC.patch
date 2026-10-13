@@ -1,0 +1,51 @@
+From ca12301fb6e39dea735afd97d69b86844fafb37d Mon Sep 17 00:00:00 2001
+From: Kristoffer Modig <kristoffer.modig@gaisler.com>
+Date: Fri, 2 Oct 2026 12:23:49 +0000
+Subject: [PATCH] termios: Drop TCGETA/TCSETA/TCSETAW/TCSETAF on SPARC
+
+On SPARC these four are defined by <asm/ioctls.h> as _IOR/_IOW over
+struct termio, so the macros expand to sizeof(struct termio) rather than
+being plain constants as on other architectures. struct termio is declared
+only by the kernel headers, and glibc no longer ships <sys/termio.h>, so
+the HAVE_SYS_TERMIO_H path termios.c relies on is never taken and the type
+is incomplete:
+
+  Modules/termios.c:1120:16: error: invalid application of 'sizeof' to
+      incomplete type 'struct termio'
+
+They are System V legacy ioctls and unusable from Python without the type,
+so undefine them instead of failing the build. Every reference in
+termios.c is already guarded by #ifdef.
+
+Upstream-Status: Pending
+---
+ Modules/termios.c | 13 +++++++++++++
+ 1 file changed, 13 insertions(+)
+
+diff --git a/Modules/termios.c b/Modules/termios.c
+index 6205f60..7234930 100644
+--- a/Modules/termios.c
++++ b/Modules/termios.c
+@@ -21,6 +21,19 @@
+ #  include <sys/termio.h>
+ #endif
+ 
++// On SPARC, <asm/ioctls.h> encodes these four as _IOR/_IOW over
++// struct termio, so the macros expand to sizeof(struct termio). That type is
++// only declared by the kernel headers; glibc no longer ships <sys/termio.h>,
++// so HAVE_SYS_TERMIO_H is never defined and the type is incomplete here.
++// They are System V legacy ioctls and unusable without the type, so drop them
++// rather than fail to build.
++#if defined(__sparc__) && !defined(HAVE_SYS_TERMIO_H)
++#  undef TCGETA
++#  undef TCSETA
++#  undef TCSETAW
++#  undef TCSETAF
++#endif
++
+ // Apparently, on SGI, termios.h won't define CTRL if _XOPEN_SOURCE
+ // is defined, so we define it here.
+ #if defined(__sgi)
+-- 
+2.47.3
+

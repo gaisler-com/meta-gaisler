@@ -1,0 +1,54 @@
+From bdcdce5570dd375a2fcbbae334623a1ff7451aa7 Mon Sep 17 00:00:00 2001
+From: Ludwig Rydberg <ludwig.rydberg@gaisler.com>
+Date: Tue, 4 Feb 2025 07:39:32 +0100
+Subject: [PATCH 107/204] sparc32: rtrap: Restore %psr on exit to user
+
+This fixes a splat from the rcu on boot with lockdep enabled:
+
+------------[ cut here ]------------
+WARNING: CPU: 3 PID: 1 at kernel/rcu/tree_plugin.h:330 rcu_note_context_switch+0x9d0/0xc14
+CPU: 3 UID: 0 PID: 1 Comm: init Not tainted 6.13.0 #4
+[f0034328 :
+__warn+0x70/0x1c8 ]
+[f00345a0 :
+warn_slowpath_fmt+0x120/0x154 ]
+[f00e4ea0 :
+rcu_note_context_switch+0x9d0/0xc14 ]
+[f06c3114 :
+__schedule+0x9c/0x330 ]
+[f06c3c40 :
+schedule+0x40/0x1f4 ]
+[f00160d8 :
+ret_to_user+0x10/0x20 ]
+[5010b834 :
+0x5010b834 ]
+
+irq event stamp: 748729
+hardirqs last  enabled at (748729): [<f0014a88>] patch_handler_irq+0x8/0x2c
+hardirqs last disabled at (748728): [<f0014a78>] real_irq_continue+0x28/0x30
+softirqs last  enabled at (737736): [<f003c410>] __local_bh_enable_ip+0x268/0x30c
+softirqs last disabled at (737726): [<f04a76e4>] neigh_parms_alloc+0xe0/0x1d8
+---[ end trace 0000000000000000 ]---
+
+Signed-off-by: Ludwig Rydberg <ludwig.rydberg@gaisler.com>
+---
+ arch/sparc/kernel/rtrap_32.S | 3 +++
+ 1 file changed, 3 insertions(+)
+
+diff --git a/arch/sparc/kernel/rtrap_32.S b/arch/sparc/kernel/rtrap_32.S
+index 518b7168e7fe..e336dd9e2415 100644
+--- a/arch/sparc/kernel/rtrap_32.S
++++ b/arch/sparc/kernel/rtrap_32.S
+@@ -69,6 +69,9 @@ ret_trap_nmi:
+         nop
+ 
+ ret_to_user:
++	wr	%t_psr, PSR_ET, %psr
++	WRITE_PAUSE
++
+ 	ld	[%curptr + TI_FLAGS], %g2
+ 
+ ret_chk_need_resched:
+-- 
+2.47.3
+

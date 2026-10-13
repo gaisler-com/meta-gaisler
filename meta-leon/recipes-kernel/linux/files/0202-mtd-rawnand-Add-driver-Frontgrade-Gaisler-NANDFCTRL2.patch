@@ -1,0 +1,1769 @@
+From 37e918b0bab788cbddc79482bd3d1e1d5babe1e4 Mon Sep 17 00:00:00 2001
+From: Johan Josefsson <johan.josefsson@gaisler.com>
+Date: Wed, 22 Apr 2026 14:39:05 +0200
+Subject: [PATCH 202/204] mtd: rawnand: Add driver Frontgrade Gaisler
+ NANDFCTRL2 NAND controller
+
+The NANDFCTRL2 core is a memory controller for NAND flash memory devices.
+The core is designed to operate with Open NAND Flash Interface (ONFI) 4.0
+flash memory devices.
+
+Signed-off-by: Johan Josefsson <johan.josefsson@gaisler.com>
+---
+ drivers/mtd/nand/raw/Kconfig              |   12 +
+ drivers/mtd/nand/raw/Makefile             |    1 +
+ drivers/mtd/nand/raw/gaisler_nandfctrl2.c | 1707 +++++++++++++++++++++
+ 3 files changed, 1720 insertions(+)
+ create mode 100644 drivers/mtd/nand/raw/gaisler_nandfctrl2.c
+
+diff --git a/drivers/mtd/nand/raw/Kconfig b/drivers/mtd/nand/raw/Kconfig
+index d0aaccf72d78..12f59e282bcb 100644
+--- a/drivers/mtd/nand/raw/Kconfig
++++ b/drivers/mtd/nand/raw/Kconfig
+@@ -454,6 +454,18 @@ config MTD_NAND_TS72XX
+ 	help
+ 	  Enables support for NAND controller on ts72xx SBCs.
+ 
++config MTD_NAND_GAISLER_NANDFCTRL2
++	tristate "Support for Frontgrade Gaisler NANDFCTRL2 NAND flash controller"
++	depends on HAS_IOMEM && HAS_DMA && OF
++	select REGMAP_MMIO
++	help
++	  Enables support for the NANDFCTRL2 core from the GRLIB VHDL IP
++	  Library. The core is designed to operate with Open NAND Flash
++	  Interface (ONFI) 4.0 flash memory devices.
++
++	  Say Y or M if you have a component with a NANDFCTRL2 flash controller.
++	  If unsure, say N.
++
+ comment "Misc"
+ 
+ config MTD_SM_COMMON
+diff --git a/drivers/mtd/nand/raw/Makefile b/drivers/mtd/nand/raw/Makefile
+index d0b0e6b83568..f31f144ed1d0 100644
+--- a/drivers/mtd/nand/raw/Makefile
++++ b/drivers/mtd/nand/raw/Makefile
+@@ -58,6 +58,7 @@ obj-$(CONFIG_MTD_NAND_INTEL_LGM)	+= intel-nand-controller.o
+ obj-$(CONFIG_MTD_NAND_ROCKCHIP)		+= rockchip-nand-controller.o
+ obj-$(CONFIG_MTD_NAND_PL35X)		+= pl35x-nand-controller.o
+ obj-$(CONFIG_MTD_NAND_RENESAS)		+= renesas-nand-controller.o
++obj-$(CONFIG_MTD_NAND_GAISLER_NANDFCTRL2)	+= gaisler_nandfctrl2.o
+ 
+ nand-objs := nand_base.o nand_legacy.o nand_bbt.o nand_timings.o nand_ids.o
+ nand-objs += nand_onfi.o
+diff --git a/drivers/mtd/nand/raw/gaisler_nandfctrl2.c b/drivers/mtd/nand/raw/gaisler_nandfctrl2.c
+new file mode 100644
+index 000000000000..670da44305ae
+--- /dev/null
++++ b/drivers/mtd/nand/raw/gaisler_nandfctrl2.c
+@@ -0,0 +1,1707 @@
++// SPDX-License-Identifier: GPL-2.0
++#include <linux/completion.h>
++#include <linux/dma-mapping.h>
++#include <linux/err.h>
++#include <linux/interrupt.h>
++#include <linux/io.h>
++#include <linux/module.h>
++#include <linux/mtd/partitions.h>
++#include <linux/mtd/rawnand.h>
++#include <linux/of.h>
++#include <linux/platform_device.h>
++#include <linux/clk.h>
++#include <linux/sched/task_stack.h>
++#include <linux/regmap.h>
++
++#define CTRL0			0x00
++#define   CTRL0_EDO		BIT(7)
++#define   CTRL0_BBM		BIT(9)
++#define   CTRL0_RE		BIT(12)
++#define   CTRL0_EE		BIT(13)
++#define   CTRL0_IFSEL_MASK	GENMASK(6, 5)
++#define   CTRL0_MSEL_MASK	GENMASK(4, 3)
++
++#define CTRL0_IFSEL_NVDDR	0x2
++
++#define CTRL1			0x004
++#define   CTRL1_IRQ_CERR_DL	BIT(13)
++#define   CTRL1_IRQ_CERR_UL	BIT(12)
++#define   CTRL1_IRQ_UCERR_DL	BIT(11)
++#define   CTRL1_IRQ_UCERR_UL	BIT(10)
++#define   CTRL1_IRQ_TMOUT	BIT(6)
++#define   CTRL1_IRQ_CMD		BIT(5)
++#define   CTRL1_IRQ_DL		BIT(4)
++#define   CTRL1_IRQ_UL		BIT(3)
++#define   CTRL1_IRQ_ECC		BIT(2)
++#define   CTRL1_IRQ_DS		BIT(1)
++#define   CTRL1_IRQ		BIT(0)
++
++#define CTRL1_IRQ_MASK		(CTRL1_IRQ_CERR_DL | CTRL1_IRQ_CERR_UL  |      \
++				 CTRL1_IRQ_UCERR_DL | CTRL1_IRQ_UCERR_UL |     \
++				 CTRL1_IRQ_TMOUT | CTRL1_IRQ_CMD |             \
++				 CTRL1_IRQ_DL | CTRL1_IRQ_UL | CTRL1_IRQ_ECC | \
++				 CTRL1_IRQ_DS | CTRL1_IRQ)
++
++#define CTRL2			0x008
++#define   CTRL2_DT		0x02
++#define CTRL3			0x00c
++#define CTRL4			0x010
++#define STS0			0x020
++#define STS1			0x024
++#define   STS_1_RESERVED_MASK	GENMASK(31, 14)
++#define   STS1_CERRDL		BIT(13)
++#define   STS1_CERRUL		BIT(12)
++#define   STS1_UCERRDL		BIT(11)
++#define   STS1_UCERRUL		BIT(10)
++#define   STS1_STOPLL		BIT(9)
++#define   STS1_ABORT		BIT(8)
++#define   STS1_TMOUT		BIT(6)
++#define   STS1_CMD		BIT(5)
++#define   STS1_DL		BIT(4)
++#define   STS1_UL		BIT(3)
++#define   STS1_ECC		BIT(2)
++#define   STS1_DS		BIT(1)
++#define   STS1_IRQ		BIT(0)
++#define STS2			0x028
++#define STS3			0x02c
++#define CAP0			0x038
++#define   CAP0_NTARGS_MASK	GENMASK(5, 0)
++#define   CAP0_MEMSUP_MASK	GENMASK(24, 23)
++#define CAP1			0x03c
++#define   CAP1_ECC0_GFSIZE_MASK	GENMASK(4, 0)
++#define   CAP1_ECC0_SIZE_MASK	GENMASK(9, 5)
++#define   CAP1_ECC0_CAP_MASK	GENMASK(15, 10)
++#define   CAP1_ECC1_GFSIZE_MASK	GENMASK(20, 16)
++#define   CAP1_ECC1_SIZE_MASK	GENMASK(25, 21)
++#define   CAP1_ECC1_CAP_MASK	GENMASK(31, 26)
++#define CAP2			0x040
++#define CAP3			0x044
++#define CAP4			0x048
++#define CAP5			0x04c
++
++#define CAP_MDATA_MASK		GENMASK(15, 0)
++#define CAP_MSPARE_MASK		GENMASK(28, 16)
++#define CAP_MECCSEL		BIT(31)
++
++#define TME_HI			GENMASK(31, 16)
++#define TME_LO			GENMASK(15, 0)
++
++#define TME0			0x050
++#define   TME0_TCS(v)		FIELD_PREP(TME_HI, v)
++#define   TME0_TWW(v)		FIELD_PREP(TME_LO, v)
++#define TME1			0x054
++#define   TME1_TRR(v)		FIELD_PREP(TME_HI, v)
++#define   TME1_TWB(v)		FIELD_PREP(TME_LO, v)
++#define TME2			0x058
++#define   TME2_TRHW(v)		FIELD_PREP(TME_HI, v)
++#define   TME2_TWHR(v)		FIELD_PREP(TME_LO, v)
++#define TME3			0x05c
++#define   TME3_TADL(v)		FIELD_PREP(TME_HI, v)
++#define   TME3_TCCS(v)		FIELD_PREP(TME_LO, v)
++#define TME4			0x060
++#define   TME4_TREH(v)		FIELD_PREP(TME_HI, v)
++#define   TME4_TRP(v)		FIELD_PREP(TME_LO, v)
++#define TME5			0x064
++#define   TME5_TWH(v)		FIELD_PREP(TME_HI, v)
++#define   TME5_TWP(v)		FIELD_PREP(TME_LO, v)
++#define TME6			0x068
++#define   TME6_CALS(v)		FIELD_PREP(TME_HI, v)
++#define   TME6_CSD(v)		FIELD_PREP(TME_LO, v)
++#define TME7			0x06c
++#define   TME7_CHZ(v)		FIELD_PREP(TME_HI, v)
++#define   TME7_WPRE(v)		FIELD_PREP(TME_LO, v)
++#define TME8			0x070
++#define   TME8_RPST(v)		FIELD_PREP(TME_HI, v)
++#define   TME8_DQSRH(v)		FIELD_PREP(TME_LO, v)
++#define TME9			0x074
++#define   TME9_WPST(v)		FIELD_PREP(TME_HI, v)
++#define   TME9_WPSTH(v)		FIELD_PREP(TME_LO, v)
++#define TME10			0x078
++#define   TME10_DQSL(v)		FIELD_PREP(TME_HI, v)
++#define   TME10_DQSH(v)		FIELD_PREP(TME_LO, v)
++#define TME11			0x07c
++#define   TME11_TCSVOL(v)	FIELD_PREP(TME_HI, v)
++#define   TME11_TVDLY(v)	FIELD_PREP(TME_LO, v)
++
++#define TXSKEW0			0x0c0
++#define RXSKEW0			0x0c4
++#define LLPL			0x150
++#define DCMD			0x160
++#define   DCMD_SET_CMD2(x)	((u32)((x) & 0xff) << 24)
++#define   DCMD_SET_CMD1(x)	((u32)((x) & 0xff) << 16)
++#define   DCMD_DD		BIT(11)
++#define   DCMD_ED		BIT(10)
++#define   DCMD_RD		BIT(9)
++#define   DCMD_SC2		BIT(3)
++#define   DCMD_SET_SUB_MASK	GENMASK(8, 7)
++#define   DCMD_SET_SUB(x)	FIELD_PREP(DCMD_SET_SUB_MASK, x)
++#define   DCMD_IRQDS		BIT(1)
++#define   DCMD_EN		BIT(0)
++#define   DCMD_SUB_NORMAL	DCMD_SET_SUB(0)
++#define   DCMD_SUB_SDM		DCMD_SET_SUB(1)
++#define   DCMD_SUB_CWC		DCMD_SET_SUB(2)
++#define   DCMD_SUB_CRA		DCMD_SET_SUB(3)
++
++#define DTARSEL0		0x164
++#define DTARSEL1		0x168
++#define DCHSEL			0x16c
++#define DRBSEL			0x170
++#define DROW			0x174
++#define DCOLSIZE		0x178
++
++#define DECCSTS0		0x180
++#define DDPL			0x190
++
++#define DATA_OUT_0		0x1f0
++
++#define NF2_MAX_DATA_SIZE	GENMASK(15, 0)
++#define NF2_BBM_SKIP            2
++
++#define PS_TO_FIELD(ctrl, val) (DIV_ROUND_UP((val), (ctrl)->period_ps) - 1)
++
++struct page_xfer_buf {
++	bool in_use;
++	void *buf;
++	dma_addr_t dma_addr;
++	void *orig_buf;
++	u32 size;
++};
++
++static const struct regmap_config nandfctrl2_regmap_conf = {
++	.reg_bits = 32,
++	.val_bits = 32,
++	.reg_stride = 4,
++	.max_register = 0x1fc,
++	.fast_io = true,
++};
++
++struct nandfctrl2_ecc_cap {
++	u32 size;
++	u32 strength;
++	u32 gfsize;
++};
++
++struct nandfctrl2_msel {
++	u32 ecc_block;
++	u32 msel_val;
++};
++
++struct nandfctrl2_controller {
++	struct nand_controller controller;
++	struct device *dev;
++	void __iomem *regs;
++	struct regmap *regmap;
++	int irq;
++	struct completion command_complete;
++	struct completion dma_complete;
++	bool last_read_error;
++	u32 last_read_sts1;
++	struct nand_chip *chip;
++	void *pagebuf;
++	dma_addr_t pagebuf_dma_addr;
++	u32 period_ps;
++	struct clk *core_clk;
++};
++
++struct nandfctrl2_nand_chip_sel {
++	u32 dtarsel0;
++	u32 dtarsel1;
++	u32 dchsel;
++	u32 drbsel;
++	struct nand_interface_config target_interface_config;
++};
++
++struct nandfctrl2_chip {
++	struct nand_chip chip;
++	struct nandfctrl2_nand_chip_sel *sels;
++	int num_cs;
++	u64 assigned_cs;
++};
++
++struct nandfctrl2_xfer {
++	u32 cmd1;
++	u32 cmd2;
++	u32 coladdr;
++	u32 rowaddr;
++	int naddrs;
++	int write;
++	void *buf;
++	u32 size;
++	dma_addr_t dma_addr;
++};
++
++static inline struct nandfctrl2_controller *
++			to_nandfctrl2_ctrl(struct nand_controller *hw_ctrl)
++{
++	return container_of(hw_ctrl, struct nandfctrl2_controller, controller);
++}
++
++static inline struct nandfctrl2_chip *to_nandfctrl2_chip(struct nand_chip *chip)
++{
++	return container_of(chip, struct nandfctrl2_chip, chip);
++}
++
++static int nandfctrl2_ooblayout_bch_free(struct mtd_info *mtd, int section,
++					 struct mtd_oob_region *oobregion)
++{
++	struct nand_chip *chip = mtd_to_nand(mtd);
++
++	if (section != 0)
++		return -ERANGE;
++
++	u32 freeoffset = NF2_BBM_SKIP + chip->ecc.total;
++
++	oobregion->offset = mtd->writesize + freeoffset;
++	oobregion->length = mtd->oobsize - freeoffset;
++
++	return 0;
++}
++
++static int nandfctrl2_ooblayout_bch_ecc(struct mtd_info *mtd, int section,
++					struct mtd_oob_region *oobregion)
++{
++	struct nand_chip *chip = mtd_to_nand(mtd);
++	u32 base;
++
++	if (section < 0 || section >= chip->ecc.steps)
++		return -ERANGE;
++
++	/* Adjacent ECC regions packed with oob at end */
++	base = mtd->writesize + NF2_BBM_SKIP;
++	oobregion->offset = base + section * chip->ecc.bytes;
++	oobregion->length = chip->ecc.bytes;
++
++	return 0;
++}
++
++static const struct mtd_ooblayout_ops nandfctrl2_oob_bch_ops = {
++	.ecc = nandfctrl2_ooblayout_bch_ecc,
++	.free = nandfctrl2_ooblayout_bch_free,
++};
++
++static u32 nandfctrl2_read_reg(struct nandfctrl2_controller *ctrl, u32 offset)
++{
++	u32 val;
++	int ret;
++
++	ret = regmap_read(ctrl->regmap, offset, &val);
++	if (ret) {
++		dev_warn(ctrl->dev, "regmap_read failed: %d\n", ret);
++		return 0;
++	}
++
++	return val;
++}
++
++static void nandfctrl2_write_reg(struct nandfctrl2_controller *ctrl,
++				 u32 offset, u32 value)
++{
++	regmap_write(ctrl->regmap, offset, value);
++}
++
++static irqreturn_t nandfctrl2_irq(int irq, void *data)
++{
++	struct nandfctrl2_controller *ctrl = data;
++	u32 sts1;
++	u32 dstsecc;
++
++	sts1 = nandfctrl2_read_reg(ctrl, STS1);
++	if (!(sts1 & ~STS_1_RESERVED_MASK))
++		return IRQ_NONE;
++
++	dstsecc = nandfctrl2_read_reg(ctrl, DECCSTS0);
++
++	/* handle DMA interrupts */
++	if (sts1 & STS1_IRQ) {
++		if ((sts1 & STS1_ECC) || dstsecc != 0) {
++			ctrl->last_read_error = true;
++			ctrl->last_read_sts1 = sts1;
++		}
++		complete(&ctrl->dma_complete);
++		complete(&ctrl->command_complete);
++	}
++	if (sts1 & ~(STS1_IRQ | STS1_DS | STS1_ECC)) {
++		dev_err(ctrl->dev,
++			"sts1 0x%08x contains unexpected set bits\n", sts1);
++	}
++
++	/* clear interrupts */
++	nandfctrl2_write_reg(ctrl, STS1, sts1);
++
++	return IRQ_HANDLED;
++}
++
++static void nandfctrl2_dump_reg(struct nandfctrl2_controller *ctrl)
++{
++	static const struct {
++		u32 address; char *name;
++	} regs[] = {
++		{0x000, "CTRL0"},
++		{0x004, "CTRL1"},
++		{0x008, "CTRL2"},
++		{0x00c, "CTRL3"},
++		{0x010, "CTRL4"},
++		{0x020, "STS0"},
++		{0x024, "STS1"},
++		{0x028, "STS2"},
++		{0x02c, "STS3"},
++		{0x038, "CAP0"},
++		{0x03c, "CAP1"},
++		{0x040, "CAP2"},
++		{0x044, "CAP3"},
++		{0x048, "CAP4"},
++		{0x04c, "CAP5"},
++		{0x050, "TME0"},
++		{0x054, "TME1"},
++		{0x058, "TME2"},
++		{0x05c, "TME3"},
++		{0x060, "TME4"},
++		{0x064, "TME5"},
++		{0x068, "TME6"},
++		{0x06c, "TME7"},
++		{0x070, "TME8"},
++		{0x074, "TME9"},
++		{0x078, "TME10"},
++		{0x07c, "TME11"},
++		{0x0c0, "TXSKEW0"},
++		{0x0c4, "RXSKEW0"},
++		{0x0d0, "TIMEOUT"},
++		{0x150, "LLPL"},
++		{0x160, "DCMD"},
++		{0x164, "DTARSEL0"},
++		{0x168, "DTARSEL1"},
++		{0x16c, "DCHSEL"},
++		{0x170, "DRBSEL"},
++		{0x174, "DROW"},
++		{0x178, "DCOLSIZE"},
++		{0x17c, "DSTS"},
++		{0x180, "DECCSTS0"},
++		{0x190, "DDPL"},
++		{0x1e0, "Data-in"},
++		{0x1e4, "Data-in"},
++		{0x1e8, "Data-in"},
++		{0x1ec, "Data-in"},
++		{0x1f0, "Data-out"},
++		{0x1f4, "Data-out"},
++		{0x1f8, "Data-out"},
++		{0x1fc, "Data-out"},
++	};
++	int i;
++
++	dev_err(ctrl->dev, "Gaisler NANDFCTRL2 register dump\n");
++	for (i = 0; i <  ARRAY_SIZE(regs); i++) {
++		u32 address;
++		u32 val;
++
++		address = regs[i].address;
++		val = nandfctrl2_read_reg(ctrl, address);
++		dev_err(ctrl->dev, "  %s 0x%x\n", regs[i].name, val);
++	}
++}
++
++static void nandfctrl2_controller_abort(struct nandfctrl2_controller *ctrl)
++{
++	;
++}
++
++struct nandfctrl2_support_entry {
++	int cmd1;
++	int cmd2;
++	int naddrs;
++};
++
++struct nandfctrl2_support_entry nandfctrl2_support_table[] = {
++	{NAND_CMD_READ0, NAND_CMD_READSTART, 5},	// Read
++	{NAND_CMD_READ0, 0x32, 5},		// Read Multi-plane
++	{NAND_CMD_READ0, 0x35, 5},		// Copyback Read
++	{NAND_CMD_RNDOUT, NAND_CMD_RNDOUTSTART, 2},// Change Read Column
++	{0x06, NAND_CMD_RNDOUTSTART, 5},	// Change Read Column Enhanced
++	{NAND_CMD_READ0, 0x31, 5},		// Read Cache Random
++	{0x31, 0, 0},				// Read Cache Sequential
++	{0x3f, 0, 0},				// Read Cache End
++	{NAND_CMD_ERASE1, NAND_CMD_ERASE2, 3},	// Block Erase
++	{NAND_CMD_ERASE1, 0xd1, 3},		// Block Erase Multi-plane
++	{NAND_CMD_STATUS, 0, 0},			// Read Status
++	{0x78, 0, 3},				// Read Status Enhanced
++	{NAND_CMD_SEQIN, NAND_CMD_PAGEPROG, 5},	// Page Program
++	{NAND_CMD_SEQIN, 0x11, 5},		// Page Program Multi-plane
++	{NAND_CMD_SEQIN, 0x11, 5},		// Small Data Move (80)
++	{NAND_CMD_SEQIN, 0x15, 5},		// Page Cache Program
++	{NAND_CMD_SEQIN, 0, 5},			// Page Program (first chunk)
++	{NAND_CMD_RNDIN, NAND_CMD_PAGEPROG, 5},	// Copyback Program
++	{NAND_CMD_RNDIN, 0x11, 5},		// Copyback Program Multi-plane
++	{NAND_CMD_RNDIN, 0x11, 5},		// Small Data Move (85)
++	{NAND_CMD_RNDIN, 0, 2},			// Change Write Column
++	{NAND_CMD_RNDIN, NAND_CMD_PAGEPROG, 2},	// Change Write Column (last chunk)
++	{NAND_CMD_RNDIN, 0, 5},			// Change Row Address
++	{NAND_CMD_READID, 0, 1},			// Read ID
++	{0xe1, 0, 1},				// Volume Select
++	{0xe2, 0, 1},				// ODT Configure
++	{NAND_CMD_PARAM, 0, 1},			// Read Parameter Page
++	{0xed, 0, 1},				// Read Unique ID
++	{NAND_CMD_GET_FEATURES, 0, 1},		// Get Features
++	{NAND_CMD_SET_FEATURES, 0, 1},		// Set Features
++	{0xd4, 0, 2},				// LUN Get Features
++	/* S_O efter beta */
++	{0xd5, 0, 2},				// LUN Set Features
++	/* S_O efter beta */
++	{0xd9, 0, 1},				// ZQ Calibration Short
++	{0xd9, 0, 1},				// ZQ Calibration Long
++	{0xfa, 0, 3},				// Reset LUN
++	{0xfc, 0, 0},				// Synchronous Reset
++	{NAND_CMD_RESET, 0, 0},			// Reset
++
++/* Vendor Specific */
++
++/* Found in the Linux Kernel but not in ONFI */
++	{NAND_CMD_READ1, -1, -1},			// NAND_CMD_READ1
++	{NAND_CMD_READOOB, -1, -1},		// NAND_CMD_READOOB
++};
++
++#define NANDFCTRL2_SUPPORT_ENTRIES \
++	(ARRAY_SIZE(nandfctrl2_support_table))
++
++static struct nandfctrl2_support_entry *
++nandfctrl2_find_support_match(struct nandfctrl2_controller *ctrl,
++			      u32 cmd1, u32 cmd2, int naddrs)
++{
++	int i;
++
++	for (i = 0; i < NANDFCTRL2_SUPPORT_ENTRIES; i++) {
++		struct nandfctrl2_support_entry *entry =
++			&nandfctrl2_support_table[i];
++
++		if (entry->cmd1 == cmd1 &&
++		    entry->cmd2 == cmd2 &&
++		    entry->naddrs == naddrs) {
++			return entry;
++		}
++	}
++
++	return NULL;
++}
++
++static int nandfctrl2_valid_cmd(struct nandfctrl2_controller *ctrl,
++				u32 cmd1, u32 cmd2, int naddrs)
++{
++	struct nandfctrl2_support_entry *match;
++
++	match = nandfctrl2_find_support_match(ctrl, cmd1, cmd2, naddrs);
++	if (!match)
++		return 0;
++
++	return 1;
++}
++
++static inline bool nandfctrl2_dma_buf_ok(const void *buf)
++{
++	return buf && !is_vmalloc_addr(buf) && !object_is_on_stack(buf) &&
++		likely(IS_ALIGNED((uintptr_t)buf, 4));
++}
++
++static void *
++nandfctrl2_nand_op_get_dma_safe_input_buf(const struct nand_op_instr *instr)
++{
++	if (WARN_ON(instr->type != NAND_OP_DATA_IN_INSTR))
++		return NULL;
++
++	if (nandfctrl2_dma_buf_ok(instr->ctx.data.buf.in))
++		return instr->ctx.data.buf.in;
++
++	return kzalloc(instr->ctx.data.len, GFP_KERNEL);
++}
++
++static void
++nandfctrl2_nand_op_put_dma_safe_input_buf(const struct nand_op_instr *instr,
++					  void *buf)
++{
++	if (WARN_ON(instr->type != NAND_OP_DATA_IN_INSTR) ||
++	    WARN_ON(!buf))
++		return;
++
++	if (buf == instr->ctx.data.buf.in)
++		return;
++
++	memcpy(instr->ctx.data.buf.in, buf, instr->ctx.data.len);
++	kfree(buf);
++}
++
++static void *
++nandfctrl2_nand_op_get_dma_safe_output_buf(const struct nand_op_instr *instr)
++{
++	if (WARN_ON(instr->type != NAND_OP_DATA_OUT_INSTR))
++		return NULL;
++
++	if (nandfctrl2_dma_buf_ok(instr->ctx.data.buf.out))
++		return (void *)instr->ctx.data.buf.out;
++
++	return kmemdup(instr->ctx.data.buf.out,
++		       instr->ctx.data.len, GFP_KERNEL);
++}
++
++static void
++nandfctrl2_nand_op_put_dma_safe_output_buf(const struct nand_op_instr *instr,
++					   const void *buf)
++{
++	if (WARN_ON(instr->type != NAND_OP_DATA_OUT_INSTR) ||
++	    WARN_ON(!buf))
++		return;
++
++	if (buf != instr->ctx.data.buf.out)
++		kfree(buf);
++}
++
++static int nandfctrl2_execute_xfer(struct nandfctrl2_controller *ctrl,
++				   struct nandfctrl2_xfer *xfer)
++{
++	enum dma_data_direction dir;
++	dma_addr_t dma_addr;
++	int localmap = 0;
++	u32 dcmd;
++	int ret;
++
++	if (!nandfctrl2_valid_cmd(ctrl, xfer->cmd1, xfer->cmd2, xfer->naddrs))
++		return -EINVAL;
++
++	dcmd = DCMD_SET_CMD1(xfer->cmd1) | DCMD_SET_CMD2(xfer->cmd2);
++	dcmd |= DCMD_IRQDS | DCMD_EN;
++
++	if (!xfer->cmd2)
++		dcmd |= DCMD_SC2;
++	if (xfer->cmd1 == NAND_CMD_RNDIN) {
++		if (xfer->naddrs == 2) {
++			dcmd |= DCMD_SUB_CWC;
++		} else {
++			if (xfer->cmd2 == 0x11) {
++				dev_err(ctrl->dev, "Cannot distinguish 85 11\n");
++
++				return -EINVAL;
++			}
++			dcmd |= DCMD_SUB_NORMAL;
++		}
++	}
++/*
++ * Setup the Row address in the Descriptor row & control register for the current access.
++ * The RowAddr field is used for Row address but is also utilized for commands
++ * having an address phase that is not three bytes long. Those commands includes:
++ * Read ID, Read Unique ID, Read Parameter Page, Get Features, Set features,
++ * LUN Set Features, LUN Get Features, Volume Select, ODT Configure, ZQ Calibration Long
++ * and ZQ Calibration Short
++ */
++
++	switch (xfer->cmd1) {
++	case 0xef: // Set Features
++		// DMA does not work for some reason
++		dcmd |= (1 << 11);
++		nandfctrl2_write_reg(ctrl, DATA_OUT_0, *((u32 *)(xfer->buf)));
++		fallthrough;
++	case 0x90: // Read ID
++	case 0xee: // Get Features
++
++	case 0xed: // Read Unique ID
++	case 0xec: // Read Parameter Page
++	case 0xd5: // LUN Set Features
++	case 0xd4: // LUN Get Features
++	case 0xe1: // Volume Select
++	case 0xe2: // ODT Configure
++	case 0xf9: // ZQ Calibration Long
++	case 0xd9: // ZQ Calibration Short
++
++		nandfctrl2_write_reg(ctrl, DROW, xfer->coladdr);
++		nandfctrl2_write_reg(ctrl, DCOLSIZE, (xfer->size & 0xffff) << 16);
++		break;
++	default:
++		nandfctrl2_write_reg(ctrl, DCOLSIZE,
++				     ((xfer->size & 0xffff) << 16) | (xfer->coladdr & 0xffff));
++		nandfctrl2_write_reg(ctrl, DROW, xfer->rowaddr);
++	}
++
++	dma_addr = xfer->dma_addr;
++	if (xfer->buf && !dma_addr) {
++		dir = xfer->write ? DMA_TO_DEVICE : DMA_FROM_DEVICE;
++		localmap = 1;
++		dma_addr = dma_map_single(ctrl->dev, xfer->buf, xfer->size, dir);
++		ret = dma_mapping_error(ctrl->dev, dma_addr);
++		if (ret) {
++			dev_err(ctrl->dev, "dma mapping error\n");
++			ret = -EINVAL;
++			goto err_end;
++		}
++	}
++
++	nandfctrl2_write_reg(ctrl, DDPL, dma_addr);
++
++	/* Hand over enabled descriptor */
++	nandfctrl2_write_reg(ctrl, DCMD, dcmd);
++
++	/* Poke the controller */
++	nandfctrl2_write_reg(ctrl, CTRL2, CTRL2_DT);
++
++	ret = wait_for_completion_timeout(&ctrl->command_complete,
++					  msecs_to_jiffies(500));
++	if (!ret) {
++		dev_err(ctrl->dev, "COMMAND timeout\n");
++		nandfctrl2_dump_reg(ctrl);
++		nandfctrl2_controller_abort(ctrl);
++		ret = -ETIMEDOUT;
++	} else {
++		ret = 0;
++	}
++	reinit_completion(&ctrl->command_complete);
++
++	if (localmap)
++		dma_unmap_single(ctrl->dev, dma_addr, xfer->size, dir);
++
++err_end:
++	return ret;
++}
++
++static int nandfctrl2_cmd(struct nand_chip *chip,
++			  const struct nand_subop *subop)
++{
++	const struct nand_op_instr *instr;
++	struct nandfctrl2_controller *ctrl = to_nandfctrl2_ctrl(chip->controller);
++	unsigned int op_id;
++	unsigned int offset;
++	struct nandfctrl2_xfer xfer = {0};
++	bool first_cmd = true;
++	u32 naddrs = 0;
++	void *buf;
++	int ret;
++
++	for (op_id = 0; op_id < subop->ninstrs; op_id++) {
++		const u8 *addrs;
++
++		instr = &subop->instrs[op_id];
++
++		switch (instr->type) {
++		case NAND_OP_CMD_INSTR:
++			if (first_cmd) {
++				xfer.cmd1 = instr->ctx.cmd.opcode;
++			} else {
++				xfer.cmd2 = instr->ctx.cmd.opcode;
++				if (!xfer.cmd2) {
++					dev_err(ctrl->dev,
++						"CMD2 == 0 is not supported\n");
++					return -EINVAL;
++				}
++			}
++			first_cmd = false;
++			break;
++
++		case NAND_OP_ADDR_INSTR:
++			offset = nand_subop_get_addr_start_off(subop, op_id);
++			naddrs = nand_subop_get_num_addr_cyc(subop, op_id);
++			addrs = &instr->ctx.addr.addrs[offset];
++
++			xfer.naddrs = naddrs;
++			switch (naddrs) {
++			case 1:
++				xfer.coladdr = addrs[0];
++				break;
++			case 5:
++			case 2:
++				/* Little endian to host-endian halfword */
++				xfer.coladdr = (addrs[1] << 8) | addrs[0];
++				if (naddrs == 2)
++					break;
++				addrs += 2;
++				fallthrough;
++			case 3:
++				xfer.rowaddr = (addrs[2] << 16) | (addrs[1] << 8) | addrs[0];
++				break;
++			default:
++				dev_err(ctrl->dev,
++					"Cannot handle address length %d\n",
++					naddrs);
++				return -EINVAL;
++			}
++			break;
++
++		case NAND_OP_DATA_IN_INSTR:
++			buf = nandfctrl2_nand_op_get_dma_safe_input_buf(instr);
++			if (!buf)
++				return -ENOMEM;
++
++			offset = nand_subop_get_data_start_off(subop, op_id);
++
++			xfer.size = nand_subop_get_data_len(subop, op_id);
++			xfer.buf = buf + offset;
++			xfer.write = 0;
++			xfer.dma_addr = dma_map_single(ctrl->dev, xfer.buf,
++						       xfer.size, DMA_FROM_DEVICE);
++			ret = dma_mapping_error(ctrl->dev, xfer.dma_addr);
++			if (ret) {
++				dev_err(ctrl->dev, "dma mapping error\n");
++				return -EINVAL;
++			}
++
++			ret = nandfctrl2_execute_xfer(ctrl, &xfer);
++
++			dma_unmap_single(ctrl->dev, xfer.dma_addr, xfer.size,
++					 DMA_FROM_DEVICE);
++			nandfctrl2_nand_op_put_dma_safe_input_buf(instr, buf);
++
++			return ret;
++
++		case NAND_OP_DATA_OUT_INSTR:
++			buf = nandfctrl2_nand_op_get_dma_safe_output_buf(instr);
++			if (!buf)
++				return -ENOMEM;
++
++			offset = nand_subop_get_data_start_off(subop, op_id);
++			xfer.size = nand_subop_get_data_len(subop, op_id);
++			xfer.buf = buf + offset;
++			xfer.write = 1;
++			xfer.dma_addr = dma_map_single(ctrl->dev, xfer.buf,
++						       xfer.size,
++						       DMA_TO_DEVICE);
++			ret = dma_mapping_error(ctrl->dev, xfer.dma_addr);
++			if (ret) {
++				dev_err(ctrl->dev, "dma mapping error\n");
++				return -EINVAL;
++			}
++
++			ret = nandfctrl2_execute_xfer(ctrl, &xfer);
++
++			dma_unmap_single(ctrl->dev, xfer.dma_addr, xfer.size,
++					 DMA_TO_DEVICE);
++
++			nandfctrl2_nand_op_put_dma_safe_output_buf(instr, buf);
++
++			return ret;
++
++		case NAND_OP_WAITRDY_INSTR:
++			break;
++		}
++	}
++
++	return nandfctrl2_execute_xfer(ctrl, &xfer);
++}
++
++static const struct nand_op_parser nandfctrl2_op_parser = NAND_OP_PARSER
++	(NAND_OP_PARSER_PATTERN(nandfctrl2_cmd,
++			       NAND_OP_PARSER_PAT_CMD_ELEM(true),
++			       NAND_OP_PARSER_PAT_ADDR_ELEM(true, 5),
++			       NAND_OP_PARSER_PAT_CMD_ELEM(true),
++			       NAND_OP_PARSER_PAT_WAITRDY_ELEM(true)),
++	NAND_OP_PARSER_PATTERN(nandfctrl2_cmd,
++			       NAND_OP_PARSER_PAT_DATA_OUT_ELEM(false, NF2_MAX_DATA_SIZE)),
++	NAND_OP_PARSER_PATTERN(nandfctrl2_cmd,
++			       NAND_OP_PARSER_PAT_CMD_ELEM(false),
++			       NAND_OP_PARSER_PAT_ADDR_ELEM(true, 5),
++			       NAND_OP_PARSER_PAT_CMD_ELEM(true),
++			       NAND_OP_PARSER_PAT_WAITRDY_ELEM(true),
++			       NAND_OP_PARSER_PAT_DATA_IN_ELEM(true, NF2_MAX_DATA_SIZE)),
++	NAND_OP_PARSER_PATTERN(nandfctrl2_cmd,
++			       NAND_OP_PARSER_PAT_CMD_ELEM(true),
++			       NAND_OP_PARSER_PAT_ADDR_ELEM(true, 5),
++			       NAND_OP_PARSER_PAT_DATA_OUT_ELEM(false, NF2_MAX_DATA_SIZE),
++			       NAND_OP_PARSER_PAT_WAITRDY_ELEM(true)),
++	);
++
++static void nandfctrl2_setup_timing(struct nandfctrl2_controller *ctrl,
++				    struct nand_chip *chip,
++				    const struct nand_interface_config *conf)
++{
++	/* Timing */
++	const struct nand_sdr_timings *timings;
++	u32 trc, treh, trp, twp, twh;
++	u32 ctrl0;
++	u32 tme;
++	bool edo;
++
++	timings = nand_get_sdr_timings(conf);
++
++	/* tCS should always be configured to the value of tCS3, as specified in
++	 * ONFI 4.0 errata 005
++	 */
++	tme = 0;
++	tme |= TME0_TCS(PS_TO_FIELD(ctrl, timings->tCS3_min));
++	tme |= TME0_TWW(PS_TO_FIELD(ctrl, timings->tWW_min));
++	nandfctrl2_write_reg(ctrl, TME0, tme);
++
++	tme = 0;
++	tme |= TME1_TRR(PS_TO_FIELD(ctrl, timings->tRR_min));
++	tme |= TME1_TWB(PS_TO_FIELD(ctrl, timings->tWB_max));
++	nandfctrl2_write_reg(ctrl, TME1, tme);
++
++	tme = 0;
++	tme |= TME2_TRHW(PS_TO_FIELD(ctrl, timings->tRHW_min));
++	tme |= TME2_TWHR(PS_TO_FIELD(ctrl, timings->tWHR_min));
++	nandfctrl2_write_reg(ctrl, TME2, tme);
++
++	tme = 0;
++	tme |= TME3_TADL(PS_TO_FIELD(ctrl, timings->tADL_min));
++	tme |= TME3_TCCS(PS_TO_FIELD(ctrl, timings->tCCS_min));
++	nandfctrl2_write_reg(ctrl, TME3, tme);
++
++	/* tRP + tREH is tRC that also needs to adhere to tRC_min */
++	trp = timings->tRP_min;
++	treh = max(timings->tREH_min, timings->tRC_min - trp);
++	trc = trp + treh;
++	/* EDO shall be used if the host drives tRC less than 30 ns */
++	edo = trc < 30000;
++
++	if (!edo) {
++		/* tRP should always be configured to a higher value than tREA
++		 * when EDO is disabled
++		 */
++		trp = max(trp, timings->tREA_max + 1000);
++		treh = max(timings->tREH_min, timings->tRC_min - trp);
++	}
++
++	tme = 0;
++	tme |= TME4_TREH(PS_TO_FIELD(ctrl, treh));
++	tme |= TME4_TRP(PS_TO_FIELD(ctrl, trp));
++	nandfctrl2_write_reg(ctrl, TME4, tme);
++
++	/* tWP + tWH is tWC that also needs to adhere to tWC_min */
++	twp = timings->tWP_min;
++	twh = max(timings->tWH_min, timings->tWC_min - twp);
++
++	tme = 0;
++	tme |= TME5_TWH(PS_TO_FIELD(ctrl, twh));
++	tme |= TME5_TWP(PS_TO_FIELD(ctrl, twp));
++	nandfctrl2_write_reg(ctrl, TME5, tme);
++
++	/* These are not used for SDR */
++	nandfctrl2_write_reg(ctrl, TME6, 0);
++	nandfctrl2_write_reg(ctrl, TME7, 0);
++	nandfctrl2_write_reg(ctrl, TME8, 0);
++	nandfctrl2_write_reg(ctrl, TME9, 0);
++	nandfctrl2_write_reg(ctrl, TME10, 0);
++
++	tme = 0;
++	/* CS_VOL is not an ONFI parameter. Use same timing as tCS */
++	tme |= TME11_TCSVOL(PS_TO_FIELD(ctrl, timings->tCS3_min));
++	tme |= TME11_TVDLY(PS_TO_FIELD(ctrl, timings->tVDLY_min));
++	nandfctrl2_write_reg(ctrl, TME11, tme);
++
++	ctrl0 = nandfctrl2_read_reg(ctrl, CTRL0);
++	ctrl0 &= ~(CTRL0_EDO | CTRL0_IFSEL_MASK);
++
++	/* Check for EDO enabling on tRC < 30 ns after rounding */
++	if (edo)
++		ctrl0 |= CTRL0_EDO;
++
++	nandfctrl2_write_reg(ctrl, CTRL0, ctrl0);
++}
++
++static int nandfctrl2_setup_interface(struct nand_chip *chip, int csline,
++				      const struct nand_interface_config *conf)
++{
++	struct nandfctrl2_controller *ctrl = to_nandfctrl2_ctrl(chip->controller);
++	struct nandfctrl2_chip *nand = to_nandfctrl2_chip(chip);
++	struct nandfctrl2_nand_chip_sel *sel = nand->sels;
++	const struct nand_sdr_timings *timings;
++
++	if (csline >= nand->num_cs)
++		return -EINVAL;
++
++	timings = nand_get_sdr_timings(conf);
++	if (IS_ERR(timings))
++		return PTR_ERR(timings);
++
++	if (timings->tRP_min < 2 * ctrl->period_ps ||
++	    timings->tWP_min < 2 * ctrl->period_ps) {
++		dev_dbg(ctrl->dev, "Mode not supported: %d tRP_min: %d tWP_min: %d period_ps: %d\n",
++			conf->timings.mode, timings->tRP_min, timings->tWP_min, ctrl->period_ps);
++		return -EOPNOTSUPP;
++	}
++
++	if (csline == NAND_DATA_IFACE_CHECK_ONLY)
++		return 0;
++
++	nandfctrl2_setup_timing(ctrl, chip, conf);
++
++	/* Update interface config for the target */
++	sel += csline;
++	sel->target_interface_config = *conf;
++
++	return 0;
++}
++
++static void nandfctrl2_select_target(struct nand_chip *chip,
++				     unsigned int die_nr)
++{
++	struct nandfctrl2_controller *ctrl = to_nandfctrl2_ctrl(chip->controller);
++	const struct nand_interface_config *current_conf, *target_conf;
++	struct nandfctrl2_chip *nand = to_nandfctrl2_chip(chip);
++	struct nandfctrl2_nand_chip_sel *sel = nand->sels;
++	bool target_timing_in_sync;
++
++	sel += die_nr;
++
++	nandfctrl2_write_reg(ctrl, DTARSEL0, sel->dtarsel0);
++	nandfctrl2_write_reg(ctrl, DTARSEL1, sel->dtarsel1);
++	nandfctrl2_write_reg(ctrl, DCHSEL, sel->dchsel);
++	nandfctrl2_write_reg(ctrl, DRBSEL, sel->drbsel);
++
++	current_conf = chip->current_interface_config;
++	target_conf = &sel->target_interface_config;
++
++	/* Update timing for target if the chip config differs from the target */
++	if (!current_conf)
++		target_timing_in_sync = true;
++	else if (current_conf->type != target_conf->type)
++		target_timing_in_sync = false;
++	else if (current_conf->timings.mode != target_conf->timings.mode)
++		target_timing_in_sync = false;
++	else
++		target_timing_in_sync = true;
++
++	if (!target_timing_in_sync && nand_interface_is_sdr(target_conf))
++		nandfctrl2_setup_timing(ctrl, chip, target_conf);
++}
++
++static int nandfctrl2_exec_op(struct nand_chip *chip,
++			      const struct nand_operation *op,
++			      bool check_only)
++{
++	if (!check_only)
++		nandfctrl2_select_target(chip, op->cs);
++
++	return nand_op_parser_exec_op(chip, &nandfctrl2_op_parser, op,
++				      check_only);
++}
++
++static void nandfctrl2_hw_ecc(struct nandfctrl2_controller *ctrl,
++			      struct nand_chip *chip, bool enable)
++{
++	u32 ctrl0;
++
++	ctrl0 = nandfctrl2_read_reg(ctrl, CTRL0);
++	if (enable)
++		nandfctrl2_write_reg(ctrl, CTRL0, ctrl0 | CTRL0_EE);
++	else
++		nandfctrl2_write_reg(ctrl, CTRL0, ctrl0 & ~CTRL0_EE);
++}
++
++static int nandfctrl2_setup_sub_page_xfer(struct nandfctrl2_controller *ctrl,
++					  struct nandfctrl2_xfer *xfer,
++					  dma_addr_t dma_addr,
++					  u32 rowaddr, u32 coladdr, u32 size,
++					  int read, int first, int last)
++{
++	xfer->rowaddr = rowaddr;
++	xfer->size = size;
++	xfer->write = !read;
++
++	xfer->coladdr = coladdr;
++	xfer->dma_addr = dma_addr;
++	xfer->naddrs = 5;
++	if (read) {
++		if (first) {
++			xfer->cmd1 = NAND_CMD_READ0;
++			xfer->cmd2 = NAND_CMD_READSTART;
++		} else {
++			xfer->cmd1 = NAND_CMD_RNDOUT;
++			xfer->cmd2 = NAND_CMD_RNDOUTSTART;
++			xfer->naddrs = 2;
++		}
++	} else {
++		if (first) {
++			xfer->cmd1 = NAND_CMD_SEQIN;
++		} else {
++			xfer->cmd1 = NAND_CMD_RNDIN;
++			xfer->naddrs = 2;
++		}
++		if (last)
++			xfer->cmd2 = NAND_CMD_PAGEPROG;
++		else
++			xfer->cmd2 = 0; /* i.e. set bit sc2 */
++	}
++
++	return 0;
++}
++
++static int nandfctrl2_prepare_dma(struct nandfctrl2_controller *ctrl,
++				  struct page_xfer_buf *xb,
++				  void *buf, struct mtd_info *mtd,
++				  enum dma_data_direction dir,
++				  int oob)
++{
++	int ret;
++
++	xb->buf = buf;
++	xb->orig_buf = buf;
++	xb->size = oob ? mtd->oobsize : mtd->writesize;
++
++	if (!xb->buf)
++		return 0;
++
++	if (nandfctrl2_dma_buf_ok(buf)) {
++		xb->dma_addr = dma_map_single(ctrl->dev, buf, xb->size, dir);
++		ret = dma_mapping_error(ctrl->dev, xb->dma_addr);
++		if (ret) {
++			dev_err(ctrl->dev, "dma mapping error\n");
++
++			return -EINVAL;
++		}
++	} else {
++		xb->buf = ctrl->pagebuf;
++		xb->dma_addr = ctrl->pagebuf_dma_addr;
++		if (oob) {
++			xb->buf += mtd->writesize;
++			xb->dma_addr += mtd->writesize;
++		}
++		if (dir == DMA_TO_DEVICE) {
++			memcpy(xb->buf, xb->orig_buf, xb->size);
++			dma_sync_single_for_device(ctrl->dev, xb->dma_addr,
++						   xb->size, dir);
++		}
++	}
++
++	return 0;
++}
++
++static int nandfctrl2_finish_dma(struct nandfctrl2_controller *ctrl,
++				 struct page_xfer_buf *xb,
++				 enum dma_data_direction dir,
++				 int error)
++{
++	if (!xb->buf)
++		return 0;
++
++	if (xb->buf == xb->orig_buf) {
++		dma_unmap_single(ctrl->dev, xb->dma_addr, xb->size, dir);
++	} else if (dir == DMA_FROM_DEVICE && !error) {
++		dma_sync_single_for_cpu(ctrl->dev, xb->dma_addr, xb->size, dir);
++		memcpy(xb->orig_buf, xb->buf, xb->size);
++	}
++
++	return 0;
++}
++
++static int nandfctrl2_page_xfer(struct mtd_info *mtd, struct nand_chip *chip,
++				void *buf, void *oob_buf, int oob_len, int page,
++				bool read)
++{
++	struct nandfctrl2_controller *ctrl = to_nandfctrl2_ctrl(chip->controller);
++	enum dma_data_direction dir = read ? DMA_FROM_DEVICE : DMA_TO_DEVICE;
++	struct nandfctrl2_xfer xfer = {0};
++	struct nandfctrl2_xfer xfer_oob = {0};
++	int ret;
++
++	struct page_xfer_buf xb;
++	struct page_xfer_buf xb_oob;
++
++	if (!buf && !oob_buf) {
++		dev_err(ctrl->dev, "No buf or oob_buf!\n");
++		return -EINVAL;
++	}
++
++	nandfctrl2_select_target(chip, chip->cur_cs);
++
++	ret = nandfctrl2_prepare_dma(ctrl, &xb, buf, mtd, dir, 0);
++	if (ret)
++		goto err_end;
++	ret = nandfctrl2_prepare_dma(ctrl, &xb_oob, oob_buf, mtd, dir, 1);
++	if (ret)
++		goto err_unmap_dma_page;
++
++	if (xb.buf) {
++		int last = !xb_oob.buf;
++
++		ret = nandfctrl2_setup_sub_page_xfer(ctrl,
++						     &xfer,
++						     xb.dma_addr,
++						     page,
++						     0,
++						     mtd->writesize,
++						     read,
++						     1,
++						     last);
++		if (ret) {
++			dev_err(ctrl->dev,
++				"Error setting up data area transfer\n");
++			ret = -EINVAL;
++
++			goto err_unmap_dma;
++		}
++	}
++	if (xb_oob.buf) {
++		int first = !xb.buf;
++
++		ret = nandfctrl2_setup_sub_page_xfer(ctrl,
++						     &xfer_oob,
++						     xb_oob.dma_addr,
++						     page,
++						     mtd->writesize,
++						     mtd->oobsize,
++						     read,
++						     first,
++						     1);
++		if (ret) {
++			dev_err(ctrl->dev,
++				"Error setting up spare area transfer\n");
++			ret = -EINVAL;
++
++			goto err_unmap_dma;
++		}
++	}
++
++	if (xb.buf) {
++		ret = nandfctrl2_execute_xfer(ctrl, &xfer);
++		if (ret) {
++			dev_err(ctrl->dev,
++				"Error executing data area transfer\n");
++			ret = -EINVAL;
++
++			goto err_unmap_dma;
++		}
++	}
++	if (xb_oob.buf) {
++		ret = nandfctrl2_execute_xfer(ctrl, &xfer_oob);
++		if (ret) {
++			dev_err(ctrl->dev,
++				"Error executing spare area transfer\n");
++			ret = -EINVAL;
++
++			goto err_unmap_dma;
++		}
++	}
++
++err_unmap_dma:
++	nandfctrl2_finish_dma(ctrl, &xb_oob, dir, ret);
++err_unmap_dma_page:
++	nandfctrl2_finish_dma(ctrl, &xb, dir, ret);
++err_end:
++	return ret;
++}
++
++static int nandfctrl2_read_page_raw(struct nand_chip *chip, u8 *buf,
++				    int oob_required, int page)
++{
++	struct mtd_info *mtd = nand_to_mtd(chip);
++	void *oob_buf = oob_required ? chip->oob_poi : NULL;
++
++	return nandfctrl2_page_xfer(mtd, chip, buf, oob_buf,
++				    mtd->oobsize, page, true);
++}
++
++static int nandfctrl2_write_page_raw(struct nand_chip *chip, const u8 *buf,
++				     int oob_required, int page)
++{
++	struct mtd_info *mtd = nand_to_mtd(chip);
++	void *oob_buf = oob_required ? chip->oob_poi : NULL;
++
++	return nandfctrl2_page_xfer(mtd, chip, (void *)buf, oob_buf,
++				     mtd->oobsize, page, false);
++}
++
++static int nandfctrl2_read_oob(struct nand_chip *chip, int page)
++{
++	struct mtd_info *mtd = nand_to_mtd(chip);
++
++	return nandfctrl2_page_xfer(mtd, chip, NULL, chip->oob_poi,
++				    mtd->oobsize, page, true);
++}
++
++static int nandfctrl2_write_oob(struct nand_chip *chip, int page)
++{
++	struct mtd_info *mtd = nand_to_mtd(chip);
++
++	return nandfctrl2_page_xfer(mtd, chip, NULL, chip->oob_poi,
++				    mtd->oobsize, page, false);
++}
++
++static int nandfctrl2_read_page_hwecc(struct nand_chip *chip, u8 *buf,
++				      int oob_required, int page)
++{
++	struct mtd_info *mtd = nand_to_mtd(chip);
++	struct nandfctrl2_controller *ctrl = to_nandfctrl2_ctrl(chip->controller);
++	void *oob_buf = oob_required ? chip->oob_poi : NULL;
++	u32 worst;
++	int ret;
++
++	ctrl->last_read_error = false;
++	nandfctrl2_hw_ecc(ctrl, chip, true);
++	ret = nandfctrl2_page_xfer(mtd, chip, buf, oob_buf, 0, page, true);
++	nandfctrl2_hw_ecc(ctrl, chip, false);
++	if (ret)
++		return ret;
++
++	/* No correctable or un-correctable errors, page must have 0 bitflips */
++	if (!ctrl->last_read_error)
++		return 0;
++
++	/*
++	 * Correctable or un-correctable errors occurred.
++	 */
++	if (ctrl->last_read_sts1 & STS1_ECC) {
++		int chunk;
++		u8 *data_buf = buf;
++		u8 *ecc_buf = chip->oob_poi;
++
++		ret = nandfctrl2_page_xfer(mtd, chip,
++					   data_buf,
++					   ecc_buf,
++					   mtd->oobsize,
++					   page, true);
++
++		worst = 0;
++		for (chunk = 0; chunk < (mtd->writesize / chip->ecc.size); chunk++) {
++			u8 *data = data_buf + chunk * chip->ecc.size;
++			u8 *ecc = ecc_buf + NF2_BBM_SKIP + chunk * chip->ecc.bytes;
++
++			ret = nand_check_erased_ecc_chunk(data, chip->ecc.size,
++							  ecc, chip->ecc.bytes,
++							  NULL, 0,
++							  chip->ecc.strength);
++			if (ret < 0) {
++				mtd->ecc_stats.failed++;
++			} else {
++				mtd->ecc_stats.corrected += ret;
++				worst = max_t(u32, worst, ret);
++			}
++		}
++		return worst;
++	}
++
++	u32 dstsecc = nandfctrl2_read_reg(ctrl, DECCSTS0);
++	u32 totbits = (dstsecc & 0xfff) >> 0;
++
++	worst = (dstsecc & 0x00ff0000) >> 16;
++	mtd->ecc_stats.corrected += totbits;
++	return worst;
++}
++
++static int nandfctrl2_write_page_hwecc(struct nand_chip *chip, const u8 *buf,
++				       int oob_required, int page)
++{
++	struct mtd_info *mtd = nand_to_mtd(chip);
++	struct nandfctrl2_controller *ctrl = to_nandfctrl2_ctrl(chip->controller);
++	void *oob_buf = oob_required ? chip->oob_poi : NULL;
++	int ret;
++
++	nandfctrl2_hw_ecc(ctrl, chip, true);
++	ret = nandfctrl2_page_xfer(mtd, chip, (void *)buf, oob_buf,
++				   0, page, false);
++	nandfctrl2_hw_ecc(ctrl, chip, false);
++
++	return ret;
++}
++
++static void nandfctrl2_get_ecc_cap(struct nandfctrl2_controller *ctrl,
++				   u32 ecc_block,
++				   struct nandfctrl2_ecc_cap *ecc_caps)
++{
++	u32 cap1;
++
++	cap1 = nandfctrl2_read_reg(ctrl, CAP1);
++
++	if (ecc_block == 0) {
++		ecc_caps->gfsize = FIELD_GET(CAP1_ECC0_GFSIZE_MASK, cap1);
++		ecc_caps->strength = FIELD_GET(CAP1_ECC0_CAP_MASK, cap1);
++		ecc_caps->size = 1 << FIELD_GET(CAP1_ECC0_SIZE_MASK, cap1);
++	} else {
++		ecc_caps->gfsize = FIELD_GET(CAP1_ECC1_GFSIZE_MASK, cap1);
++		ecc_caps->strength = FIELD_GET(CAP1_ECC1_CAP_MASK, cap1);
++		ecc_caps->size = 1 << FIELD_GET(CAP1_ECC1_SIZE_MASK, cap1);
++	}
++}
++
++static int nandfctrl2_find_valid_msel(struct nandfctrl2_controller *ctrl,
++				      struct mtd_info *mtd,
++				      struct nandfctrl2_msel *msel)
++{
++	u32 memsup, val;
++	int i;
++
++	val = nandfctrl2_read_reg(ctrl, CAP0);
++
++	memsup = FIELD_GET(CAP0_MEMSUP_MASK, val);
++	if (!memsup) {
++		dev_err(ctrl->dev, "CAP0.MEMSUP is zero!\n");
++		return -ENODEV;
++	}
++
++	for (i = 0; i < memsup; i++) {
++		u32 memcap_reg = CAP2 + (i * 0x4);
++		u32 datasize, spare;
++
++		val = nandfctrl2_read_reg(ctrl, memcap_reg);
++
++		datasize = FIELD_GET(CAP_MDATA_MASK, val);
++		spare = FIELD_GET(CAP_MSPARE_MASK, val);
++
++		if (mtd->writesize != datasize || mtd->oobsize != spare)
++			continue;
++
++		msel->msel_val = i;
++		msel->ecc_block = !!(val & CAP_MECCSEL);
++
++		return 0;
++	}
++
++	return -ENODEV;
++}
++
++static int nandfctrl2_select_msel(struct nandfctrl2_controller *ctrl,
++				  struct mtd_info *mtd,
++				  struct nandfctrl2_msel *msel)
++{
++	int ret;
++	u32 val;
++
++	ret = nandfctrl2_find_valid_msel(ctrl, mtd, msel);
++	if (ret)
++		return ret;
++
++	/* Update CTRL0.MSEL value */
++	val = nandfctrl2_read_reg(ctrl, CTRL0);
++	val |= FIELD_PREP(CTRL0_MSEL_MASK, msel->msel_val);
++	nandfctrl2_write_reg(ctrl, CTRL0, val);
++
++	return 0;
++}
++
++static int nandfctrl2_attach_chip(struct nand_chip *chip)
++{
++	struct nandfctrl2_controller *ctrl = to_nandfctrl2_ctrl(chip->controller);
++	const struct nand_ecc_props *requirements =
++		nanddev_get_ecc_requirements(&chip->base);
++	struct mtd_info *mtd = nand_to_mtd(chip);
++	struct nandfctrl2_ecc_cap ecc_caps;
++	struct nandfctrl2_msel msel;
++	int ret;
++
++	/* if (chip->bbt_options & NAND_BBT_USE_FLASH) */
++	/*	chip->bbt_options |= NAND_BBT_NO_OOB; */
++
++	chip->bbt_options |= NAND_BBT_USE_FLASH;
++	chip->bbt_options |= NAND_BBT_NO_OOB;
++
++	chip->ecc.engine_type = NAND_ECC_ENGINE_TYPE_ON_HOST;
++	chip->ecc.placement = NAND_ECC_PLACEMENT_OOB;
++	chip->ecc.algo = NAND_ECC_ALGO_BCH;
++
++	if (nandfctrl2_select_msel(ctrl, mtd, &msel)) {
++		dev_err(ctrl->dev, "No memory configuration found\n");
++		return -ENODEV;
++	}
++
++	nandfctrl2_get_ecc_cap(ctrl, msel.ecc_block, &ecc_caps);
++
++	if (!chip->ecc.size || !chip->ecc.strength) {
++		if (requirements->step_size && requirements->strength) {
++			chip->ecc.size = requirements->step_size;
++			chip->ecc.strength = requirements->strength;
++			dev_info(ctrl->dev, "No ecc strength/size. Use ecc from requirements, using %db/%db\n",
++				 chip->ecc.strength, chip->ecc.size);
++		} else {
++			chip->ecc.size = ecc_caps.size;
++			chip->ecc.strength = ecc_caps.strength;
++			dev_info(ctrl->dev, "No minimum ECC strength, using default %db/%db\n",
++				 chip->ecc.strength, chip->ecc.size);
++		}
++	}
++
++	chip->ecc.bytes = 2 * DIV_ROUND_UP(chip->ecc.strength * ecc_caps.gfsize, 16);
++
++	if (requirements->step_size != chip->ecc.size) {
++		dev_warn(ctrl->dev, "NOTE: Chip wants step size %d\n",
++			 requirements->step_size);
++	}
++
++	if (requirements->strength != chip->ecc.strength) {
++		dev_warn(ctrl->dev, "NOTE: Chip wants strength %d\n",
++			 requirements->strength);
++	}
++
++	chip->ecc.read_page = nandfctrl2_read_page_hwecc;
++	chip->ecc.write_page = nandfctrl2_write_page_hwecc;
++	chip->ecc.read_page_raw = nandfctrl2_read_page_raw;
++	chip->ecc.write_page_raw = nandfctrl2_write_page_raw;
++	chip->ecc.read_oob = nandfctrl2_read_oob;
++	chip->ecc.write_oob = nandfctrl2_write_oob;
++
++	if (chip->ecc.algo == NAND_ECC_ALGO_UNKNOWN)
++		chip->ecc.algo = NAND_ECC_ALGO_BCH;
++	if (chip->ecc.algo != NAND_ECC_ALGO_BCH) {
++		dev_err(ctrl->dev, "Only BCH ECC supported\n");
++
++		return -EINVAL;
++	}
++
++	if (!chip->ecc.strength) {
++		ret = -EINVAL;
++		if (ret < 0) {
++			dev_err(ctrl->dev,
++				"No valid strength found, minimum %d\n",
++				requirements->strength);
++			return ret;
++		}
++
++		chip->ecc.strength = ret;
++	}
++
++	mtd_set_ooblayout(mtd, &nandfctrl2_oob_bch_ops);
++
++	ctrl->pagebuf = devm_kmalloc(ctrl->dev, mtd->writesize + mtd->oobsize,
++				     GFP_KERNEL);
++	if (!ctrl->pagebuf)
++		return -ENOMEM;
++
++	ctrl->pagebuf_dma_addr = dma_map_single(ctrl->dev, ctrl->pagebuf,
++						mtd->writesize + mtd->oobsize,
++						DMA_BIDIRECTIONAL);
++	ret = dma_mapping_error(ctrl->dev, ctrl->pagebuf_dma_addr);
++	if (ret) {
++		dev_err(ctrl->dev, "pagebuf: dma mapping error: %d\n", ret);
++		return ret;
++	}
++
++	dev_info(ctrl->dev, "Using %s with strength %d (in %d bytes) per %d byte step\n",
++		 chip->ecc.algo == NAND_ECC_ALGO_BCH ? "BCH" : "<say what?>",
++		 chip->ecc.strength,
++		 chip->ecc.bytes,
++		 chip->ecc.size);
++
++	return 0;
++}
++
++static const struct nand_controller_ops nandfctrl2_controller_ops = {
++	.attach_chip = &nandfctrl2_attach_chip,
++	.exec_op = nandfctrl2_exec_op,
++	.setup_interface = nandfctrl2_setup_interface,
++};
++
++static int nandfctrl2_chips_init(struct device *dev,
++				 struct nandfctrl2_controller *ctrl)
++{
++	struct device_node *np = dev->of_node;
++	struct device_node *np_nand;
++	int nchips = of_get_child_count(np);
++	struct nandfctrl2_chip *nand;
++	struct mtd_info *mtd;
++	struct nand_chip *chip;
++	int ret;
++	int nsels;
++	int maxntar;
++	int i;
++
++	if (nchips != 1) {
++		dev_err(dev, "Currently only one NAND chip supported: %d\n",
++			nchips);
++		return -EINVAL;
++	}
++
++	np_nand = of_get_next_child(np, NULL);
++
++	nand = devm_kzalloc(dev, sizeof(*nand), GFP_KERNEL);
++	if (!nand)
++		return -ENOMEM;
++
++	nsels = of_property_count_elems_of_size(np_nand, "reg", sizeof(u32));
++	maxntar = (nandfctrl2_read_reg(ctrl, CAP0) & CAP0_NTARGS_MASK) + 1;
++
++	/* Check that the hardware supports this number */
++	if (nsels > maxntar || nsels < 0) {
++		dev_err(dev, "missing/invalid reg property\n");
++		return -EINVAL;
++	}
++	nand->num_cs = nsels;
++	/* Check that sizes are reasonable */
++	if (of_property_count_elems_of_size(np_nand, "gaisler,dchsel", sizeof(u32)) < nsels) {
++		dev_err(dev, "gaisler,dchsel has bad size\n");
++		return -EINVAL;
++	}
++	if (of_property_count_elems_of_size(np_nand, "nand-rb", sizeof(u32)) < nsels) {
++		dev_err(dev, "nand-rb has bad size\n");
++		return -EINVAL;
++	}
++
++	nand->sels = devm_kzalloc(dev, sizeof(*nand->sels) * nsels, GFP_KERNEL);
++	for (i = 0; i < nsels; i++) {
++		u32 reg;
++		u64 dtarsel;
++		struct nandfctrl2_nand_chip_sel *sel = nand->sels + i;
++
++		ret = of_property_read_u32_index(np_nand, "reg",
++						 i, &reg);
++		if (ret) {
++			dev_err(dev, "could not retrieve reg property: %d\n", ret);
++			return -EINVAL;
++		}
++		if (reg + 1 > maxntar) {
++			dev_err(dev, "Value of property \"reg\" not supported by the hardware\n");
++			return -EINVAL;
++		}
++		if (nand->assigned_cs & BIT_ULL(reg)) {
++			dev_err(dev, "CS %u already assigned\n", reg);
++			return -EINVAL;
++		}
++		nand->assigned_cs |= BIT_ULL(reg);
++		dtarsel = BIT_ULL(reg);
++		sel->dtarsel0 = lower_32_bits(dtarsel);
++		sel->dtarsel1 = upper_32_bits(dtarsel);
++		ret = of_property_read_u32_index(np_nand, "gaisler,dchsel",
++						 i, &sel->dchsel);
++		if (ret) {
++			dev_err(dev, "could not retrieve \"gaisler,dchsel\" property: %d\n", ret);
++			return -EINVAL;
++		}
++		ret = of_property_read_u32_index(np_nand, "nand-rb",
++						 i, &sel->drbsel);
++		if (ret) {
++			dev_err(dev, "could not retrieve \"nand-rb\" property: %d\n", ret);
++			return -EINVAL;
++		}
++	}
++
++	chip = &nand->chip;
++	chip->controller = &ctrl->controller;
++
++	mtd = nand_to_mtd(chip);
++
++	mtd->dev.parent = dev;
++	mtd->owner = THIS_MODULE;
++
++	nand_set_flash_node(chip, np_nand);
++
++	if (!mtd->name)
++		mtd->name = "nandfctrl2";
++
++	chip->options = NAND_NO_SUBPAGE_WRITE | NAND_USES_DMA;
++
++	ret = nand_scan(chip, nsels);
++	if (ret)
++		return ret;
++
++	ret = mtd_device_register(mtd, NULL, 0);
++	if (ret) {
++		dev_err(dev, "Failed to register mtd device: %d\n", ret);
++		nand_cleanup(chip);
++		return ret;
++	}
++
++	ctrl->chip = chip;
++
++	return 0;
++}
++
++static int nandfctrl2_probe(struct platform_device *pdev)
++{
++	struct nandfctrl2_controller *ctrl;
++	struct device_node *np;
++	struct clk *clk;
++	u32 ctrl0;
++	int err = 0;
++
++	ctrl = devm_kzalloc(&pdev->dev, sizeof(*ctrl), GFP_KERNEL);
++	if (!ctrl)
++		return -ENOMEM;
++
++	ctrl->dev = &pdev->dev;
++	np = ctrl->dev->of_node;
++
++	nand_controller_init(&ctrl->controller);
++	ctrl->controller.ops = &nandfctrl2_controller_ops;
++
++	ctrl->regs = devm_platform_ioremap_resource(pdev, 0);
++	if (IS_ERR(ctrl->regs))
++		return PTR_ERR(ctrl->regs);
++
++	ctrl->regmap = devm_regmap_init_mmio(&pdev->dev, ctrl->regs,
++					     &nandfctrl2_regmap_conf);
++	if (IS_ERR(ctrl->regmap))
++		return dev_err_probe(&pdev->dev, PTR_ERR(ctrl->regmap),
++				     "Failed to create regmap\n");
++
++	clk = devm_clk_get_optional_enabled(ctrl->dev, "gate");
++	if (IS_ERR(clk))
++		return dev_err_probe(ctrl->dev, PTR_ERR(clk),
++				     "Failed to enable gate clk.\n");
++
++	ctrl->core_clk = devm_clk_get_enabled(ctrl->dev, "core");
++	if (IS_ERR(ctrl->core_clk))
++		return dev_err_probe(ctrl->dev, PTR_ERR(ctrl->core_clk),
++				     "failed to get core clock\n");
++
++	if (!clk_get_rate(ctrl->core_clk))
++		return dev_err_probe(ctrl->dev, -EINVAL,
++				     "Failed to get clock rate from core clk\n");
++
++	ctrl->period_ps = DIV_ROUND_UP(1000000,
++				       clk_get_rate(ctrl->core_clk) / 1000000);
++	if (!ctrl->period_ps)
++		return dev_err_probe(ctrl->dev, -EINVAL,
++				     "core clk frequency cannot be zero!\n");
++
++	init_completion(&ctrl->command_complete);
++	init_completion(&ctrl->dma_complete);
++
++	ctrl->irq = platform_get_irq(pdev, 0);
++	err = devm_request_irq(&pdev->dev, ctrl->irq, nandfctrl2_irq, 0,
++			       dev_name(&pdev->dev), ctrl);
++	if (err) {
++		dev_err(ctrl->dev, "Failed to get IRQ: %d\n", err);
++		goto err_end;
++	}
++
++	/* Initialize control registers */
++
++	/* Clear all but Preserve Bad Block Marking (BBM) */
++	nandfctrl2_write_reg(ctrl, CTRL0, 0x0);
++	ctrl0 = nandfctrl2_read_reg(ctrl, CTRL0);
++	ctrl0 |= CTRL0_BBM;
++	nandfctrl2_write_reg(ctrl, CTRL0, ctrl0);
++
++	/* Clear write protect and write zero to the reserved bits */
++	nandfctrl2_write_reg(ctrl, CTRL3, 0x0);
++
++	/* Enable relevant interrupts */
++	nandfctrl2_write_reg(ctrl, CTRL1, CTRL1_IRQ_MASK);
++
++	err = nandfctrl2_chips_init(ctrl->dev, ctrl);
++	if (err)
++		goto err_end;
++
++	platform_set_drvdata(pdev, ctrl);
++
++	return 0;
++
++err_end:
++	return err;
++}
++
++static void nandfctrl2_remove(struct platform_device *pdev)
++{
++	struct nandfctrl2_controller *ctrl = platform_get_drvdata(pdev);
++	struct nand_chip *chip = ctrl->chip;
++	struct mtd_info *mtd = nand_to_mtd(chip);
++	int ret;
++
++	dma_unmap_single(ctrl->dev, ctrl->pagebuf_dma_addr,
++			 mtd->writesize + mtd->oobsize, DMA_BIDIRECTIONAL);
++	ret = mtd_device_unregister(mtd);
++	if (ret)
++		return;
++
++	nand_cleanup(chip);
++}
++
++static const struct of_device_id nandfctrl2_of_match[] = {
++	{ .name = "GAISLER_NANDFCTRL2" },
++	{ .name = "01_0c5" },
++	{ .compatible = "gaisler,nandfctrl2" },
++	{}
++};
++MODULE_DEVICE_TABLE(of, nandfctrl2_of_match);
++
++static struct platform_driver nandfctrl2_driver = {
++	.driver = {
++		.name = "gaisler-nandfctrl2",
++		.of_match_table = nandfctrl2_of_match,
++	},
++	.probe = nandfctrl2_probe,
++	.remove = nandfctrl2_remove,
++};
++module_platform_driver(nandfctrl2_driver);
++
++MODULE_DESCRIPTION("Frontgrade Gaisler NANDFCTRL2 NAND driver");
++MODULE_AUTHOR("Frontgrade Gaisler AB");
++MODULE_LICENSE("GPL");
+-- 
+2.47.3
+

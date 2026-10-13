@@ -1,0 +1,265 @@
+From d030b6d358104a77e3a64991c51ccc12e859238c Mon Sep 17 00:00:00 2001
+From: Ludwig Rydberg <ludwig.rydberg@gaisler.com>
+Date: Tue, 5 Dec 2023 11:00:07 +0100
+Subject: [PATCH 041/204] watchdog: Add GPTIMER watchdog driver
+
+Add support for GPTIMER watchdog available in many SPARC LEON
+systems.
+
+A GPTIMER core typically has multiple implemented timers and a core
+with watchdog support has the watchdog timer as the last available timer.
+
+It is assumed by the driver that the GPTIMER watchdog is already
+running on boot and it is not possible to start/stop the timer.
+
+A system with a GPTIMER watchdog has a max hardware timeout which is
+system specific. The driver requires that the hardware timeout is
+provided in the device tree property "gaisler,max_hw_timeout_ms".
+
+Signed-off-by: Ludwig Rydberg <ludwig.rydberg@gaisler.com>
+---
+ drivers/watchdog/Kconfig       |   9 ++
+ drivers/watchdog/Makefile      |   2 +
+ drivers/watchdog/gptimer_wdt.c | 197 +++++++++++++++++++++++++++++++++
+ 3 files changed, 208 insertions(+)
+ create mode 100644 drivers/watchdog/gptimer_wdt.c
+
+diff --git a/drivers/watchdog/Kconfig b/drivers/watchdog/Kconfig
+index f81705f8539a..2fd3d3324a45 100644
+--- a/drivers/watchdog/Kconfig
++++ b/drivers/watchdog/Kconfig
+@@ -2134,6 +2134,15 @@ config SH_WDT
+ 	  module will be called shwdt.
+ 
+ # SPARC Architecture
++config GPTIMER_WATCHDOG
++	bool "Frontgrade Gaisler GPTIMER Watchdog"
++	depends on SPARC32
++	select WATCHDOG_CORE
++	help
++	  Support for the GPTIMER watchdog timer present on many SPARC LEON
++	  systems (including the PLL hardware watchdog on GR740).
++
++	  Say 'Y' here to enable the GPTIMER watchdog timer.
+ 
+ # SPARC64 Architecture
+ 
+diff --git a/drivers/watchdog/Makefile b/drivers/watchdog/Makefile
+index 8411626fa162..6bc7898fd9eb 100644
+--- a/drivers/watchdog/Makefile
++++ b/drivers/watchdog/Makefile
+@@ -207,6 +207,8 @@ obj-$(CONFIG_SH_WDT) += shwdt.o
+ 
+ # SPARC Architecture
+ 
++obj-$(CONFIG_GPTIMER_WATCHDOG) += gptimer_wdt.o
++
+ # SPARC64 Architecture
+ 
+ obj-$(CONFIG_WATCHDOG_RIO)		+= riowd.o
+diff --git a/drivers/watchdog/gptimer_wdt.c b/drivers/watchdog/gptimer_wdt.c
+new file mode 100644
+index 000000000000..50312c0870e7
+--- /dev/null
++++ b/drivers/watchdog/gptimer_wdt.c
+@@ -0,0 +1,197 @@
++// SPDX-License-Identifier: GPL-2.0
++/*
++ * Frontgrade Gaisler GPTIMER watchdog driver
++ *
++ * 2023 (c) Frontgrade Gaisler AB
++ *
++ * Contributors:
++ * - Ludwig Rydberg <ludwig.rydberg@gaisler.com>
++ */
++
++#include <linux/kernel.h>
++#include <linux/module.h>
++#include <linux/io.h>
++#include <linux/of.h>
++#include <linux/of_address.h>
++#include <linux/platform_device.h>
++#include <linux/watchdog.h>
++#include <asm/leon_amba.h>
++
++#define DRV_NAME "gptimer_wdt"
++#define DEFAULT_TIMEOUT 30
++
++#define to_gptimer_wdt(_wdog) \
++	container_of(_wdog, struct gptimer_wdt, wdog)
++
++struct gptimer_wdt {
++	struct watchdog_device  wdog;
++	struct device           *dev;
++	void __iomem            *base;
++	void __iomem            *ctrl_reg; /* ctrl_reg of the watchdog timer */
++};
++
++static struct watchdog_info gptimer_wdt_info = {
++	.options		= WDIOF_KEEPALIVEPING | WDIOF_SETTIMEOUT,
++	.identity		= "GPTIMER Watchdog",
++};
++
++#if defined(__BIG_ENDIAN)
++static inline u32 gptimer_wdt_read_reg(u32 __iomem *reg)
++{
++	return ioread32be(reg);
++}
++
++static inline void gptimer_wdt_write_reg(u32 __iomem *reg, u32 val)
++{
++	iowrite32be(val, reg);
++}
++#else
++static inline u32 gptimer_wdt_read_reg(u32 __iomem *reg)
++{
++	return ioread32(reg);
++}
++
++static inline void gptimer_wdt_write_reg(u32 __iomem *reg, u32 val)
++{
++	iowrite32(val, reg);
++}
++#endif
++
++static inline void gptimer_wdt_ping_watchdog(void __iomem *addr)
++{
++	u32 regval;
++
++	regval = gptimer_wdt_read_reg(addr);
++	/* Reload the counter by writing the load bit */
++	gptimer_wdt_write_reg(addr, regval | LEON3_GPTIMER_LD);
++}
++
++static int gptimer_wdt_start(struct watchdog_device *wdog)
++{
++	struct gptimer_wdt *wdev = to_gptimer_wdt(wdog);
++
++	gptimer_wdt_ping_watchdog(wdev->ctrl_reg);
++
++	return 0;
++}
++
++static const struct watchdog_ops gptimer_wdt_ops = {
++	.owner = THIS_MODULE,
++	.start = gptimer_wdt_start,
++};
++
++static int gptimer_wdt_probe(struct platform_device *pdev)
++{
++	struct device *dev = &pdev->dev;
++	struct gptimer_wdt *wdev;
++	struct leon3_gptimer_regs_map *gptimer_regs;
++	struct device_node *parent;
++	u32 max_hw_timeout_ms;
++	u32 idx;
++	int ret;
++
++	wdev = devm_kzalloc(dev, sizeof(*wdev), GFP_KERNEL);
++	if (!wdev)
++		return -ENOMEM;
++
++	/* The watchdog is a subnode of the GPTIMER */
++	parent = of_get_parent(dev->of_node);
++	if (!parent)
++		return -ENODEV;
++
++	/* Use of_iomap to avoid conflict with
++	 * other drivers using the GPTIMER.
++	 */
++	wdev->base = of_iomap(parent, 0);
++	of_node_put(parent);
++	if (IS_ERR(wdev->base))
++		return PTR_ERR(wdev->base);
++
++	gptimer_regs = wdev->base;
++
++	/* Get the index of the last connected gptimer => watchdog timer */
++	idx = gptimer_wdt_read_reg(&gptimer_regs->config)
++		& LEON3_GPTIMER_TIMERS;
++	if (idx > ARRAY_SIZE(gptimer_regs->e)) {
++		ret = -ENODEV;
++		goto err_unmap;
++	}
++
++	wdev->ctrl_reg = &gptimer_regs->e[idx - 1].ctrl;
++
++	if (of_property_read_u32(dev->of_node, "gaisler,max-hw-timeout-ms",
++				 &max_hw_timeout_ms) < 0) {
++		dev_err(dev, "gaisler,max-hw-timeout-ms not specified!\n");
++		ret = -EINVAL;
++		goto err_unmap;
++	}
++
++	wdev->dev = dev;
++	wdev->wdog.parent = &pdev->dev;
++	wdev->wdog.info = &gptimer_wdt_info;
++	wdev->wdog.ops = &gptimer_wdt_ops;
++	wdev->wdog.timeout = DEFAULT_TIMEOUT;
++	wdev->wdog.max_hw_heartbeat_ms = max_hw_timeout_ms;
++
++	/* The watchdog is already running and it can't be stopped */
++	watchdog_set_nowayout(&wdev->wdog, true);
++	set_bit(WDOG_HW_RUNNING, &wdev->wdog.status);
++
++	watchdog_init_timeout(&wdev->wdog, 0, wdev->dev);
++
++	platform_set_drvdata(pdev, wdev);
++
++	/* Ping the watchdog once before registration as this driver
++	 * is registered earlier (arch_initcall) than the watchdog framework.
++	 * Hence, leaving the watchdog unattended for some time until the
++	 * deferred registration of the device is handled by the framework.
++	 */
++	gptimer_wdt_ping_watchdog(wdev->ctrl_reg);
++
++	ret = devm_watchdog_register_device(dev, &wdev->wdog);
++	if (ret)
++		goto err_unmap;
++
++	dev_info(dev, "%s is now enabled.\n", gptimer_wdt_info.identity);
++
++	return ret;
++
++err_unmap:
++	iounmap(wdev->base);
++	return ret;
++}
++
++static void gptimer_wdt_remove(struct platform_device *pdev)
++{
++	struct gptimer_wdt *wdev = platform_get_drvdata(pdev);
++	struct device *dev = wdev->dev;
++
++	iounmap(wdev->base);
++
++	dev_info(dev, "%s is now disabled.\n", gptimer_wdt_info.identity);
++}
++
++static const struct of_device_id gptimer_wdt_of_match[] = {
++	{ .compatible = "gaisler,gptimer-wdt", },
++	{ },
++};
++MODULE_DEVICE_TABLE(of, gptimer_wdt_of_match);
++
++static struct platform_driver gptimer_wdt_driver = {
++	.probe		= gptimer_wdt_probe,
++	.remove		= gptimer_wdt_remove,
++	.driver		= {
++		.name	= DRV_NAME,
++		.of_match_table = gptimer_wdt_of_match,
++	},
++};
++
++static int __init gptimer_wdt_arch_init(void)
++{
++	return platform_driver_register(&gptimer_wdt_driver);
++}
++arch_initcall_sync(gptimer_wdt_arch_init);
++
++MODULE_AUTHOR("Frontgrade Gaisler AB");
++MODULE_DESCRIPTION("GPTIMER Watchdog Driver");
++MODULE_LICENSE("GPL");
+-- 
+2.47.3
+

@@ -1,0 +1,409 @@
+From adbd4863185c18da0b22a872542b78ca128645d8 Mon Sep 17 00:00:00 2001
+From: Ludwig Rydberg <ludwig.rydberg@gaisler.com>
+Date: Mon, 18 Dec 2023 11:31:36 +0100
+Subject: [PATCH 045/204] clk: gaisler: Add support for clock gating unit
+ (GRCG)
+
+The clock gating unit provides a mean to save power by disabling the
+clock to unused functional blocks.
+
+The clock gating unit can gate up to 32 functional modules.
+
+The driver optionally supports defining clocks using the clock-indices
+property as some systems might identify clocks not linear from zero.
+
+The driver also supports the protected-clocks property.
+Clocks specified as protected will not be registered.
+
+Signed-off-by: Ludwig Rydberg <ludwig.rydberg@gaisler.com>
+---
+ drivers/clk/Kconfig            |   1 +
+ drivers/clk/Makefile           |   1 +
+ drivers/clk/gaisler/Kconfig    |   9 +
+ drivers/clk/gaisler/Makefile   |   2 +
+ drivers/clk/gaisler/clk-grcg.c | 324 +++++++++++++++++++++++++++++++++
+ 5 files changed, 337 insertions(+)
+ create mode 100644 drivers/clk/gaisler/Kconfig
+ create mode 100644 drivers/clk/gaisler/Makefile
+ create mode 100644 drivers/clk/gaisler/clk-grcg.c
+
+diff --git a/drivers/clk/Kconfig b/drivers/clk/Kconfig
+index 713573b6c86c..3f9ff5f765e1 100644
+--- a/drivers/clk/Kconfig
++++ b/drivers/clk/Kconfig
+@@ -497,6 +497,7 @@ source "drivers/clk/actions/Kconfig"
+ source "drivers/clk/analogbits/Kconfig"
+ source "drivers/clk/baikal-t1/Kconfig"
+ source "drivers/clk/bcm/Kconfig"
++source "drivers/clk/gaisler/Kconfig"
+ source "drivers/clk/hisilicon/Kconfig"
+ source "drivers/clk/imgtec/Kconfig"
+ source "drivers/clk/imx/Kconfig"
+diff --git a/drivers/clk/Makefile b/drivers/clk/Makefile
+index bf4bd45adc3a..ec1f1f6a84c1 100644
+--- a/drivers/clk/Makefile
++++ b/drivers/clk/Makefile
+@@ -119,6 +119,7 @@ obj-y					+= bcm/
+ obj-$(CONFIG_ARCH_BERLIN)		+= berlin/
+ obj-$(CONFIG_ARCH_DAVINCI)		+= davinci/
+ obj-$(CONFIG_ARCH_HISI)			+= hisilicon/
++obj-y					+= gaisler/
+ obj-y					+= imgtec/
+ obj-y					+= imx/
+ obj-y					+= ingenic/
+diff --git a/drivers/clk/gaisler/Kconfig b/drivers/clk/gaisler/Kconfig
+new file mode 100644
+index 000000000000..a578c9ec9320
+--- /dev/null
++++ b/drivers/clk/gaisler/Kconfig
+@@ -0,0 +1,9 @@
++# SPDX-License-Identifier: GPL-2.0-only
++
++config CLK_GRCG
++	bool "Frontgrade Gaisler Clock Gating Support"
++	depends on COMMON_CLK
++	depends on SPARC_LEON
++	help
++	  Enable common clock framework support for
++	  Frontgrade Gaisler Clock Gating Unit (GRCG)
+diff --git a/drivers/clk/gaisler/Makefile b/drivers/clk/gaisler/Makefile
+new file mode 100644
+index 000000000000..9e44dd5f705c
+--- /dev/null
++++ b/drivers/clk/gaisler/Makefile
+@@ -0,0 +1,2 @@
++# SPDX-License-Identifier: GPL-2.0
++obj-$(CONFIG_CLK_GRCG)	+= clk-grcg.o
+diff --git a/drivers/clk/gaisler/clk-grcg.c b/drivers/clk/gaisler/clk-grcg.c
+new file mode 100644
+index 000000000000..5d70c88622c8
+--- /dev/null
++++ b/drivers/clk/gaisler/clk-grcg.c
+@@ -0,0 +1,324 @@
++// SPDX-License-Identifier: GPL-2.0
++/*
++ * Clock gate driver for the Frontgrade Gaisler Clock Gating Unit.
++ *
++ * 2024 (c) Frontgrade Gaisler AB
++ *
++ * This driver supports the clock gating unit through which individual
++ * units can have their AHB clocks enabled/disabled and resets driven.
++ *
++ * The functional modules connected to the clock gating unit varies from
++ * platform to platform and is described in the device tree.
++ *
++ * Contributors:
++ * - Ludwig Rydberg <ludwig.rydberg@gaisler.com>
++ */
++
++#define pr_fmt(fmt) KBUILD_MODNAME ": " fmt
++
++#include <linux/clk-provider.h>
++#include <linux/init.h>
++#include <linux/of.h>
++#include <linux/of_address.h>
++#include <linux/of_device.h>
++#include <linux/platform_device.h>
++#include <linux/slab.h>
++
++#include <asm/leon_amba.h>
++
++#define MAX_SUPPORTED_CLKS	32
++
++struct grcg_registers {
++	u32 unlock;
++	u32 clk_enable;
++	u32 reset;
++};
++
++struct grcg_clk_hw {
++	struct clk_hw hw;
++	struct grcg_registers __iomem *regs; /* ioremap'ed registers */
++	u8 bit_idx; /*  corresponding bit in the clock enable register */
++	spinlock_t *lock; /* protects concurrent access to gates  */
++};
++
++struct grcg_clk {
++	spinlock_t lock; /* The lock used by a grcg instance */
++	struct clk_hw_onecell_data clk_data; /* clks of a grcg instance */
++};
++
++#define to_grcg_clk(_hw) container_of(_hw, struct grcg_clk_hw, hw)
++
++static inline u32 grcg_read_reg(u32 __iomem *reg)
++{
++	return ioread32be(reg);
++}
++
++static inline void grcg_write_reg(u32 __iomem *reg, u32 val)
++{
++	iowrite32be(val, reg);
++}
++
++static inline void grcg_clear_bit(u32 __iomem *reg, u32 bit_idx)
++{
++	u32 mask = BIT(bit_idx);
++
++	grcg_write_reg(reg, grcg_read_reg(reg) & ~mask);
++}
++
++static inline void grcg_set_bit(u32 __iomem *reg, u32 bit_idx)
++{
++	u32 mask = BIT(bit_idx);
++
++	grcg_write_reg(reg, grcg_read_reg(reg) | mask);
++}
++
++static int grcg_clk_is_enabled(struct clk_hw *hw)
++{
++	struct grcg_clk_hw *gate = to_grcg_clk(hw);
++	struct grcg_registers __iomem *regs = gate->regs;
++	unsigned long val;
++	int ret;
++
++	val = grcg_read_reg(&regs->clk_enable);
++
++	ret = test_bit(gate->bit_idx, &val) ? 1 : 0;
++
++	return ret;
++}
++
++static int grcg_clk_enable(struct clk_hw *hw)
++{
++	struct grcg_clk_hw *gate = to_grcg_clk(hw);
++	struct grcg_registers __iomem *regs = gate->regs;
++	unsigned long flags = 0;
++
++	spin_lock_irqsave(gate->lock, flags);
++
++	if (grcg_clk_is_enabled(hw))
++		goto done;
++
++	grcg_set_bit(&regs->unlock, gate->bit_idx);
++	grcg_set_bit(&regs->reset, gate->bit_idx);
++	grcg_set_bit(&regs->clk_enable, gate->bit_idx);
++	grcg_clear_bit(&regs->clk_enable, gate->bit_idx);
++	grcg_clear_bit(&regs->reset, gate->bit_idx);
++	grcg_set_bit(&regs->clk_enable, gate->bit_idx);
++	grcg_clear_bit(&regs->unlock, gate->bit_idx);
++
++done:
++	spin_unlock_irqrestore(gate->lock, flags);
++
++	return 0;
++}
++
++static void grcg_clk_disable(struct clk_hw *hw)
++{
++	struct grcg_clk_hw *gate = to_grcg_clk(hw);
++	struct grcg_registers __iomem *regs = gate->regs;
++	unsigned long flags = 0;
++
++	spin_lock_irqsave(gate->lock, flags);
++
++	grcg_set_bit(&regs->unlock, gate->bit_idx);
++	grcg_clear_bit(&regs->clk_enable, gate->bit_idx);
++	grcg_clear_bit(&regs->unlock, gate->bit_idx);
++
++	spin_unlock_irqrestore(gate->lock, flags);
++}
++
++static const struct clk_ops grcg_clk_ops = {
++	.enable		= &grcg_clk_enable,
++	.disable	= &grcg_clk_disable,
++	.is_enabled	= &grcg_clk_is_enabled,
++};
++
++static int is_clk_protected(struct device_node *np, int index)
++{
++	u32 idx;
++
++	if (!np)
++		return -EINVAL;
++
++	of_property_for_each_u32(np, "protected-clocks", idx)
++		if (index == idx)
++			return -EPERM;
++
++	return 0;
++}
++
++static void grcg_clk_unregister_clk_hw(struct clk_hw *hw)
++{
++	struct grcg_clk_hw *gate;
++
++	if (IS_ERR_OR_NULL(hw))
++		return;
++
++	gate = to_grcg_clk(hw);
++
++	clk_hw_unregister(hw);
++	kfree(gate);
++}
++
++static struct clk_hw *grcg_clk_register_gate(struct device_node *np,
++					     const char *name,
++					     void __iomem *regs,
++					     u8 bit_idx, spinlock_t *lock)
++{
++	struct grcg_clk_hw *gate;
++	struct clk_hw *hw;
++	struct clk_init_data init = {};
++	int ret = -EINVAL;
++
++	gate = kzalloc(sizeof(*gate), GFP_KERNEL);
++	if (!gate)
++		return ERR_PTR(-ENOMEM);
++
++	init.name = name;
++	init.ops = &grcg_clk_ops;
++
++	gate->regs = regs;
++	gate->bit_idx = bit_idx;
++	gate->hw.init = &init;
++	gate->lock = lock;
++
++	hw = &gate->hw;
++	ret = of_clk_hw_register(np, hw);
++	if (ret) {
++		kfree(gate);
++		hw = ERR_PTR(ret);
++	}
++
++	return hw;
++}
++
++static int grcg_clk_register_clk_hw(struct grcg_clk *grcg_clk,
++				    struct device_node *np, void __iomem *regs,
++				    int clk_indices)
++{
++	struct clk_hw_onecell_data *clk_data = &grcg_clk->clk_data;
++	const char *clk_name;
++	int i, bit_idx;
++
++	for (i = 0; i < clk_data->num; i++)
++		clk_data->hws[i] = ERR_PTR(-ENOENT);
++
++	for (i = 0; i < clk_data->num; i++) {
++		if (of_property_read_string_index(np, "clock-output-names",
++						  i, &clk_name))
++			break;
++
++		if (clk_indices) {
++			if (of_property_read_u32_index(np, "clock-indices",
++						       i, &bit_idx))
++				goto err;
++		} else {
++			bit_idx = i;
++		}
++
++		if (bit_idx >= MAX_SUPPORTED_CLKS) {
++			pr_warn("Failed to register clk: %s. idx(%d) out of range:\n",
++				clk_name, bit_idx);
++			goto err;
++		}
++
++		if (is_clk_protected(np, bit_idx))
++			continue;
++
++		if (!IS_ERR(clk_data->hws[bit_idx])) {
++			pr_warn("Failed to register clk: %s. idx(%d) used by %s\n",
++				clk_name, bit_idx,
++				clk_hw_get_name(clk_data->hws[bit_idx]));
++			goto err;
++		}
++
++		clk_data->hws[bit_idx] =
++			grcg_clk_register_gate(np, clk_name, regs, bit_idx,
++					       &grcg_clk->lock);
++
++		if (IS_ERR(clk_data->hws[bit_idx])) {
++			pr_warn("Failed to register clk %s, idx: %d\n",
++				clk_name, bit_idx);
++			goto err;
++		}
++	}
++
++	if (of_clk_add_hw_provider(np, of_clk_hw_onecell_get, clk_data))
++		goto err;
++
++	return 0;
++
++err:
++	for (i = 0; i < clk_data->num; i++)
++		grcg_clk_unregister_clk_hw(clk_data->hws[i]);
++
++	return 1;
++}
++
++static void __init grcg_clk_setup(struct device_node *np)
++{
++	struct grcg_clk *grcg_clk;
++	struct amba_prom_registers *reg;
++	struct property *prop;
++	void __iomem *regs = NULL;
++	int clk_cnt, clk_indices;
++
++	clk_cnt = of_property_count_strings(np, "clock-output-names");
++	if (clk_cnt < 0) {
++		pr_err("%pOFP: failed to get clock-output-names. ret: %d\n",
++		       np, clk_cnt);
++
++		return;
++	}
++	if (clk_cnt > MAX_SUPPORTED_CLKS) {
++		pr_err("%pOFP: too many clks provided: %d, max: %d\n",
++		       np, clk_cnt, MAX_SUPPORTED_CLKS);
++
++		return;
++	}
++
++	clk_indices = of_property_count_u32_elems(np, "clock-indices");
++	if (clk_indices > 0) {
++		if (clk_indices != clk_cnt) {
++			pr_err("%pOFP: number of clock-output-names(%d) and clock-indices(%d) mismatch.\n",
++			       np, clk_cnt, clk_indices);
++
++			return;
++		}
++		clk_cnt = MAX_SUPPORTED_CLKS;
++	} else {
++		clk_indices = 0;
++	}
++
++	grcg_clk = kzalloc(struct_size(grcg_clk, clk_data.hws, clk_cnt),
++			   GFP_KERNEL);
++	if (!grcg_clk)
++		return;
++
++	spin_lock_init(&grcg_clk->lock);
++	grcg_clk->clk_data.num = clk_cnt;
++
++	prop = of_find_property(np, "reg", NULL);
++	if (!prop)
++		goto err;
++
++	reg = prop->value;
++
++	/* The resource has not been registered this early so map explicitly */
++	regs = ioremap(reg->phys_addr, reg->reg_size);
++	if (IS_ERR(regs))
++		goto err;
++
++	if (grcg_clk_register_clk_hw(grcg_clk, np, regs, clk_indices))
++		goto err_clk_register;
++
++	pr_info("%pOFP: clock setup completed.\n", np);
++
++	return;
++
++err_clk_register:
++	iounmap(regs);
++err:
++	kfree(grcg_clk);
++}
++
++CLK_OF_DECLARE(grcg_clk_gate, "gaisler,grcg", grcg_clk_setup);
+-- 
+2.47.3
+

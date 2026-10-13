@@ -1,0 +1,78 @@
+From a4560ecaedf11896c504c87438b412dbaf02b348 Mon Sep 17 00:00:00 2001
+From: Ludwig Rydberg <ludwig.rydberg@gaisler.com>
+Date: Fri, 21 Nov 2025 14:02:40 +0100
+Subject: [PATCH 178/204] of: Drop possibility to override
+ of_{compat|prop|node}_cmp
+
+Remove the unused possibility to override of_{compat|prop|node}_cmp
+and cleanup the of_compat_cmp function as the length argument is not
+used.
+
+Signed-off-by: Ludwig Rydberg <ludwig.rydberg@gaisler.com>
+---
+ drivers/memory/of_memory.c | 2 +-
+ drivers/of/base.c          | 2 +-
+ drivers/of/fdt.c           | 2 +-
+ include/linux/of.h         | 5 +----
+ 4 files changed, 4 insertions(+), 7 deletions(-)
+
+diff --git a/drivers/memory/of_memory.c b/drivers/memory/of_memory.c
+index fcd20d85d385..bd92d9213033 100644
+--- a/drivers/memory/of_memory.c
++++ b/drivers/memory/of_memory.c
+@@ -362,7 +362,7 @@ const struct lpddr2_info
+ 	     cp = of_prop_next_string(prop, cp)) {
+ 
+ #define OF_LPDDR2_VENDOR_CMP(compat, ID) \
+-		if (!of_compat_cmp(cp, compat ",", strlen(compat ","))) { \
++		if (!of_compat_cmp(cp, compat ",")) { \
+ 			info.manufacturer_id = LPDDR2_MANID_##ID; \
+ 			break; \
+ 		}
+diff --git a/drivers/of/base.c b/drivers/of/base.c
+index dc57401c72ea..ce29a2d99f13 100644
+--- a/drivers/of/base.c
++++ b/drivers/of/base.c
+@@ -347,7 +347,7 @@ static int __of_device_is_compatible(const struct device_node *device,
+ 		prop = __of_find_property(device, "compatible", NULL);
+ 		for (cp = of_prop_next_string(prop, NULL); cp;
+ 		     cp = of_prop_next_string(prop, cp), index++) {
+-			if (of_compat_cmp(cp, compat, strlen(compat)) == 0) {
++			if (of_compat_cmp(cp, compat) == 0) {
+ 				score = INT_MAX/2 - (index << 2);
+ 				break;
+ 			}
+diff --git a/drivers/of/fdt.c b/drivers/of/fdt.c
+index 3b29a5c50e2e..b3f79cadf760 100644
+--- a/drivers/of/fdt.c
++++ b/drivers/of/fdt.c
+@@ -641,7 +641,7 @@ static int of_fdt_is_compatible(const void *blob,
+ 		return 0;
+ 	while (cplen > 0) {
+ 		score++;
+-		if (of_compat_cmp(cp, compat, strlen(compat)) == 0)
++		if (of_compat_cmp(cp, compat) == 0)
+ 			return score;
+ 		l = strlen(cp) + 1;
+ 		cp += l;
+diff --git a/include/linux/of.h b/include/linux/of.h
+index f921786cb8ac..4726b98217ad 100644
+--- a/include/linux/of.h
++++ b/include/linux/of.h
+@@ -895,12 +895,9 @@ static inline const void *of_device_get_match_data(const struct device *dev)
+ #define of_match_node(_matches, _node)	NULL
+ #endif /* CONFIG_OF */
+ 
+-/* Default string compare functions, Allow arch asm/prom.h to override */
+-#if !defined(of_compat_cmp)
+-#define of_compat_cmp(s1, s2, l)	strcasecmp((s1), (s2))
++#define of_compat_cmp(s1, s2)		strcasecmp((s1), (s2))
+ #define of_prop_cmp(s1, s2)		strcmp((s1), (s2))
+ #define of_node_cmp(s1, s2)		strcasecmp((s1), (s2))
+-#endif
+ 
+ static inline int of_prop_val_eq(const struct property *p1, const struct property *p2)
+ {
+-- 
+2.47.3
+

@@ -1,0 +1,20 @@
+From 945ab0597556c4311f2dfd563d4bd222f9d1e508 Mon Sep 17 00:00:00 2001
+From: Ludwig Rydberg <ludwig.rydberg@gaisler.com>
+Date: Mon, 22 Jun 2026 08:00:02 +0200
+Subject: [PATCH 203/204] Set version suffix for LEON Linux 6.13-beta-3 release
+
+---
+ localversion-leon | 1 +
+ 1 file changed, 1 insertion(+)
+ create mode 100644 localversion-leon
+
+diff --git a/localversion-leon b/localversion-leon
+new file mode 100644
+index 000000000000..ba140b0dceaf
+--- /dev/null
++++ b/localversion-leon
+@@ -0,0 +1 @@
++-leon-beta-3
+-- 
+2.47.3
+

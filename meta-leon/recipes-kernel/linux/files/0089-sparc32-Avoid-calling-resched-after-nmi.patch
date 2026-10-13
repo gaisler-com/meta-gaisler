@@ -1,0 +1,81 @@
+From 6a3c43e94234fb31035b6987936cb5e625d82871 Mon Sep 17 00:00:00 2001
+From: Ludwig Rydberg <ludwig.rydberg@gaisler.com>
+Date: Fri, 25 Apr 2025 14:08:06 +0200
+Subject: [PATCH 089/204] sparc32: Avoid calling resched after nmi
+
+As NMI's can happen with locks taken and interrupts disabled it
+is best to skip any attempts of rescheduling on the exit path.
+
+Co-develeped-by: Merlin Kooshmanian <mkoosh.dev@gmail.com>
+Signed-off-by: Ludwig Rydberg <ludwig.rydberg@gaisler.com>
+---
+ arch/sparc/kernel/entry.S    |  6 +++---
+ arch/sparc/kernel/rtrap_32.S | 13 +++++++++++--
+ 2 files changed, 14 insertions(+), 5 deletions(-)
+
+diff --git a/arch/sparc/kernel/entry.S b/arch/sparc/kernel/entry.S
+index e458d5ccc83e..8c2b3cf3247e 100644
+--- a/arch/sparc/kernel/entry.S
++++ b/arch/sparc/kernel/entry.S
+@@ -336,7 +336,7 @@ linux_trap_ipi15_sun4m:
+ 	WRITE_PAUSE
+ 	call	smp4m_cross_call_irq
+ 	 nop
+-	b	ret_trap_lockless_ipi
++	b	ret_trap_nmi
+ 	 clr	%l6
+ 
+ 	.globl	smp4d_ticker
+@@ -382,7 +382,7 @@ linux_trap_ipi15_sun4d:
+ 	WRITE_PAUSE
+ 	call	smp4d_cross_call_irq
+ 	 nop
+-	b	ret_trap_lockless_ipi
++	b	ret_trap_nmi
+ 	 clr	%l6
+ 
+ 1:	/* MXCC error */
+@@ -425,7 +425,7 @@ linux_trap_ipi15_leon:
+ 	WRITE_PAUSE
+ 	call	leon_cross_call_irq
+ 	 nop
+-	b	ret_trap_lockless_ipi
++	b	ret_trap_nmi
+ 	 clr	%l6
+ 
+ #endif /* CONFIG_SMP */
+diff --git a/arch/sparc/kernel/rtrap_32.S b/arch/sparc/kernel/rtrap_32.S
+index 8931fe266346..c98292ce925b 100644
+--- a/arch/sparc/kernel/rtrap_32.S
++++ b/arch/sparc/kernel/rtrap_32.S
+@@ -47,9 +47,7 @@ rtrap_7win_patch5:	and	%g1, 0x7f, %g1
+ 
+ 	.globl	ret_trap_entry, rtrap_patch1, rtrap_patch2
+ 	.globl	rtrap_patch3, rtrap_patch4, rtrap_patch5
+-	.globl	ret_trap_lockless_ipi
+ ret_trap_entry:
+-ret_trap_lockless_ipi:
+ 	andcc	%t_psr, PSR_PS, %g0
+ 	sethi	%hi(PSR_SYSCALL), %g1
+ 	be	1f
+@@ -59,6 +57,17 @@ ret_trap_lockless_ipi:
+ 	b	ret_trap_kernel
+ 	 nop
+ 
++       .globl  ret_trap_nmi
++ret_trap_nmi:
++       andcc   %t_psr, PSR_PS, %g0
++       sethi   %hi(PSR_SYSCALL), %g1
++       be              signal_p
++        andn   %t_psr, %g1, %t_psr
++
++       wr              %t_psr, 0x0, %psr
++       b               ret_trap_kernel
++        nop
++
+ 1:
+ 	ld	[%curptr + TI_FLAGS], %g2
+ 	andcc	%g2, (_TIF_NEED_RESCHED), %g0
+-- 
+2.47.3
+

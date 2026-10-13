@@ -1,0 +1,29 @@
+From cf37247eed326af9d9e5994015a4461a20319587 Mon Sep 17 00:00:00 2001
+From: Ludwig Rydberg <ludwig.rydberg@gaisler.com>
+Date: Tue, 21 Jan 2025 15:14:26 +0100
+Subject: [PATCH 112/204] serial: apbuart: Link console to port
+
+Got a splat when enabling lock debugging telling that the port lock
+changed owner. The serial_core did not consider the port as a console as
+the port where not linked with the console.
+
+Signed-off-by: Ludwig Rydberg <ludwig.rydberg@gaisler.com>
+---
+ drivers/tty/serial/apbuart.c | 1 +
+ 1 file changed, 1 insertion(+)
+
+diff --git a/drivers/tty/serial/apbuart.c b/drivers/tty/serial/apbuart.c
+index 3fef3bd5170b..bc179a30d15a 100644
+--- a/drivers/tty/serial/apbuart.c
++++ b/drivers/tty/serial/apbuart.c
+@@ -505,6 +505,7 @@ static int __init apbuart_console_setup(struct console *co, char *options)
+ 		return ret;
+ 	}
+ 
++	uart_port_set_cons(port, co);
+ 	grlib_apbuart_console.clk = clk;
+ 
+ 	spin_lock_init(&port->lock);
+-- 
+2.47.3
+

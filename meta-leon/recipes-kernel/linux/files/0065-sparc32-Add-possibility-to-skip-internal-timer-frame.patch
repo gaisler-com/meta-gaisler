@@ -1,0 +1,45 @@
+From dfde9b46fe000b3e0e5b1b031898735aecc7ed8b Mon Sep 17 00:00:00 2001
+From: Ludwig Rydberg <ludwig.rydberg@gaisler.com>
+Date: Wed, 9 Oct 2024 13:53:20 +0200
+Subject: [PATCH 065/204] sparc32: Add possibility to skip internal timer
+ framework
+
+When FEAT_SKIP_TIMER_INIT is set then no clocksource nor clockevent
+devices are registered and handled through the sparc32 internal timer
+framework. Instead, it is expected that the system timers are setup
+elsewhere, preferably through the clocksource subsystem.
+
+Signed-off-by: Ludwig Rydberg <ludwig.rydberg@gaisler.com>
+---
+ arch/sparc/kernel/irq.h     | 1 +
+ arch/sparc/kernel/time_32.c | 2 ++
+ 2 files changed, 3 insertions(+)
+
+diff --git a/arch/sparc/kernel/irq.h b/arch/sparc/kernel/irq.h
+index b02026ad6e34..600db3e18113 100644
+--- a/arch/sparc/kernel/irq.h
++++ b/arch/sparc/kernel/irq.h
+@@ -48,6 +48,7 @@ extern struct sun4m_irq_global __iomem *sun4m_irq_global;
+ #define FEAT_L10_CLOCKSOURCE (1 << 0) /* L10 timer is used as a clocksource */
+ #define FEAT_L10_CLOCKEVENT  (1 << 1) /* L10 timer is used as a clockevent */
+ #define FEAT_L14_ONESHOT     (1 << 2) /* L14 timer clockevent can oneshot */
++#define FEAT_SKIP_TIMER_INIT (1 << 3) /* Timekeeping handled elsewhere */
+ 
+ /*
+  * Platform specific configuration
+diff --git a/arch/sparc/kernel/time_32.c b/arch/sparc/kernel/time_32.c
+index 8ff75406406a..d00e436c494f 100644
+--- a/arch/sparc/kernel/time_32.c
++++ b/arch/sparc/kernel/time_32.c
+@@ -329,6 +329,8 @@ fs_initcall(clock_init);
+ 
+ static void __init sparc32_late_time_init(void)
+ {
++	if (sparc_config.features & FEAT_SKIP_TIMER_INIT)
++		return;
+ 	if (sparc_config.features & FEAT_L10_CLOCKEVENT)
+ 		setup_timer_ce();
+ 	if (sparc_config.features & FEAT_L10_CLOCKSOURCE)
+-- 
+2.47.3
+

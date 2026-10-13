@@ -1,0 +1,48 @@
+From a6e0c61038b052a7ee82c3661a45e38a9e1a5342 Mon Sep 17 00:00:00 2001
+From: Lucian Banu <banulucian@gmail.com>
+Date: Tue, 23 Jul 2024 11:37:30 +0300
+Subject: [PATCH] Fixed build pseudo abort caused by temp dir usage
+
+Upstream-Status: Inappropriate [workaround]
+
+Works around pseudo aborting on the mktemp-created directory by using a
+fixed /tmp/mklinuximg and skipping its cleanup. Not upstreamable as-is: the
+fixed path is not parallel-safe and the temp directory is deliberately
+leaked.
+---
+ mklinuximg | 8 ++++----
+ 1 file changed, 4 insertions(+), 4 deletions(-)
+
+diff --git a/mklinuximg b/mklinuximg
+index cddc17f..0f776ee 100755
+--- a/mklinuximg
++++ b/mklinuximg
+@@ -64,7 +64,7 @@ version() {
+ 
+ failexit() {
+     if [ "$isdump" == "0" ]; then
+-	rm -rf $tmpdir
++	true #rm -rf $tmpdir
+     fi
+     exit 1
+ }
+@@ -152,8 +152,8 @@ if ! $OBJDUMP --version &> /dev/null; then
+ fi
+ 
+ # Setup build environment
+-tmpdir=`mktemp -d`
+-#tmpdir="/tmp/mklinuximg"
++# tmpdir=`mktemp -d`
++tmpdir="/tmp/mklinuximg"
+ mkdir -p $tmpdir/include
+ cfg="$tmpdir/include/config_auto.h"
+ ampoptfile="$tmpdir/include/config_ampopts.h"
+@@ -329,7 +329,7 @@ if [ -n "$strip" ]; then
+ fi
+ 
+ if [ "$isdump" == "0" ]; then
+-    rm -rf $tmpdir
++    true #rm -rf $tmpdir
+ else
+     echo TMPDIR: $tmpdir
+ fi

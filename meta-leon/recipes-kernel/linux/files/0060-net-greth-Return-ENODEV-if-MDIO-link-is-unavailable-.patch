@@ -1,0 +1,39 @@
+From ed84a3dfce5d024f4e9d39df3e6791bba36e418b Mon Sep 17 00:00:00 2001
+From: Ludwig Rydberg <ludwig.rydberg@gaisler.com>
+Date: Fri, 2 May 2025 10:00:14 +0200
+Subject: [PATCH 060/204] net: greth: Return -ENODEV if MDIO link is
+ unavailable with fixed-phy-addr
+
+Return -ENODEV instead of 0xFFFF to indicate that there is no PHY behind the
+given address when the fixed-phy-addr binding is used.
+
+Signed-off-by: Ludwig Rydberg <ludwig.rydberg@gaisler.com>
+---
+ drivers/net/ethernet/aeroflex/greth.c | 4 ++--
+ 1 file changed, 2 insertions(+), 2 deletions(-)
+
+diff --git a/drivers/net/ethernet/aeroflex/greth.c b/drivers/net/ethernet/aeroflex/greth.c
+index b57b861807a7..17f0cf138e2f 100644
+--- a/drivers/net/ethernet/aeroflex/greth.c
++++ b/drivers/net/ethernet/aeroflex/greth.c
+@@ -1175,7 +1175,7 @@ static int greth_mdio_read(struct mii_bus *bus, int phy, int reg)
+ 	int data;
+ 
+ 	if (greth->fixed_phy_addr >= 0 && phy != greth->fixed_phy_addr)
+-		return 0xFFFF;
++		return -ENODEV;
+ 
+ 	if (!wait_for_mdio(greth))
+ 		return -EBUSY;
+@@ -1199,7 +1199,7 @@ static int greth_mdio_write(struct mii_bus *bus, int phy, int reg, u16 val)
+ 	struct greth_private *greth = bus->priv;
+ 
+ 	if (greth->fixed_phy_addr >= 0 && phy != greth->fixed_phy_addr)
+-		return 0;
++		return -ENODEV;
+ 
+ 	if (!wait_for_mdio(greth))
+ 		return -EBUSY;
+-- 
+2.47.3
+

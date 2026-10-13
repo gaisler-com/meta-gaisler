@@ -1,0 +1,74 @@
+From 7091e97ca6db493f86ceb57fdea04634ffd327e4 Mon Sep 17 00:00:00 2001
+From: Ludwig Rydberg <ludwig.rydberg@gaisler.com>
+Date: Tue, 9 Dec 2025 18:30:47 +0100
+Subject: [PATCH 157/204] net: greth: Add set_en_bit() descriptor operation to
+ hwif
+
+Let the common code use set_en_bit() of the hwif to update
+the enable bit of a buffer descriptor.
+
+Signed-off-by: Ludwig Rydberg <ludwig.rydberg@gaisler.com>
+---
+ drivers/net/ethernet/aeroflex/greth_gbit.c | 11 +++++++++++
+ drivers/net/ethernet/aeroflex/greth_hw.h   |  1 +
+ drivers/net/ethernet/aeroflex/greth_main.c |  3 +--
+ 3 files changed, 13 insertions(+), 2 deletions(-)
+
+diff --git a/drivers/net/ethernet/aeroflex/greth_gbit.c b/drivers/net/ethernet/aeroflex/greth_gbit.c
+index 0725ce7e9e2c..5c1695c6e4bc 100644
+--- a/drivers/net/ethernet/aeroflex/greth_gbit.c
++++ b/drivers/net/ethernet/aeroflex/greth_gbit.c
+@@ -110,6 +110,16 @@ static bool greth_gbit_rxbd_is_hw_checksummed(struct greth_hw *self, u32 status)
+ 	return true;
+ }
+ 
++static void greth_gbit_txbd_set_en_bit(struct greth_hw *self, void *desc)
++{
++	struct greth_bd *bdp = desc;
++	u32 status;
++
++	status = greth_read_bd(&bdp->stat);
++
++	greth_write_bd(&bdp->stat, status | GRETH_BD_EN);
++}
++
+ static const struct greth_hwif greth_gbit_hwif = {
+ 	.hw_caps_init = greth_gbit_hw_caps_init,
+ 	.hw_cfg = {
+@@ -123,6 +133,7 @@ static const struct greth_hwif greth_gbit_hwif = {
+ 		.is_completed = greth_gbit_is_completed,
+ 		.clear = greth_gbit_clear,
+ 		.get_pkt_len = greth_gbit_get_pkt_len,
++		.set_en_bit = greth_gbit_txbd_set_en_bit,
+ 	},
+ 	.rxbd_ops = {
+ 		.set_bd_base = greth_gbit_set_rxbd_base,
+diff --git a/drivers/net/ethernet/aeroflex/greth_hw.h b/drivers/net/ethernet/aeroflex/greth_hw.h
+index a642d4692fbb..627bc46cd21a 100644
+--- a/drivers/net/ethernet/aeroflex/greth_hw.h
++++ b/drivers/net/ethernet/aeroflex/greth_hw.h
+@@ -27,6 +27,7 @@ struct greth_hw_cfg {
+ 
+ struct greth_txbd_ops {
+ 	GRETH_COMMON_BD_OPS;
++	void (*set_en_bit)(struct greth_hw *self, void *desc);
+ };
+ 
+ struct greth_rxbd_ops {
+diff --git a/drivers/net/ethernet/aeroflex/greth_main.c b/drivers/net/ethernet/aeroflex/greth_main.c
+index 1958a2601992..e7f2a35bcf22 100644
+--- a/drivers/net/ethernet/aeroflex/greth_main.c
++++ b/drivers/net/ethernet/aeroflex/greth_main.c
+@@ -550,8 +550,7 @@ greth_start_xmit_gbit(struct sk_buff *skb, struct net_device *dev)
+ 
+ 	/* Enable the descriptor chain by enabling the first descriptor */
+ 	bdp = tx_bd_base + greth->tx_next;
+-	status = greth->hw.hwif->txbd_ops.get_status(&greth->hw, bdp);
+-	greth_write_bd(&bdp->stat, status | GRETH_BD_EN);
++	greth->hw.hwif->txbd_ops.set_en_bit(&greth->hw, bdp);
+ 
+ 	spin_lock_irqsave(&greth->devlock, flags); /*save from poll/irq*/
+ 	greth->tx_next = curr_tx;
+-- 
+2.47.3
+

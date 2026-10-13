@@ -1,0 +1,198 @@
+From 02c97ff94b72b9cea95d74a1667287a1d9751d3b Mon Sep 17 00:00:00 2001
+From: Ludwig Rydberg <ludwig.rydberg@gaisler.com>
+Date: Wed, 15 Jan 2025 16:56:04 +0100
+Subject: [PATCH 114/204] serial: apbuart: Switch to nbcon console
+
+Implements the necessary callbacks to switch the apbuart console driver to
+perform as an nbcon console.
+
+Add implementations for the nbcon consoles (write_atomic, write_thread,
+driver_enter, driver_exit) and add CON_NBCON to the initial flags.
+
+Signed-off-by: Ludwig Rydberg <ludwig.rydberg@gaisler.com>
+---
+ drivers/tty/serial/apbuart.c | 111 ++++++++++++++++++++++++++++++-----
+ 1 file changed, 95 insertions(+), 16 deletions(-)
+
+diff --git a/drivers/tty/serial/apbuart.c b/drivers/tty/serial/apbuart.c
+index 5ccde5f7c3df..afe66ebd0a16 100644
+--- a/drivers/tty/serial/apbuart.c
++++ b/drivers/tty/serial/apbuart.c
+@@ -391,38 +391,59 @@ static void apbuart_flush_fifo(struct uart_port *port)
+ struct grlib_apbuart_console {
+ 	struct clk *clk;
+ 	struct console console;
++	bool last_putchar_was_newline;
+ };
+ 
+ static struct grlib_apbuart_console grlib_apbuart_console;
+ 
++static void apbuart_console_device_lock(struct console *co,
++					unsigned long *flags)
++{
++	struct uart_port *port = &grlib_apbuart_ports[co->index];
++
++	__uart_port_lock_irqsave(port, flags);
++}
++
++static void apbuart_console_device_unlock(struct console *co,
++					unsigned long flags)
++{
++	struct uart_port *port = &grlib_apbuart_ports[co->index];
++
++	__uart_port_unlock_irqrestore(port, flags);
++}
++
++
+ static void apbuart_console_putchar(struct uart_port *port, unsigned char ch)
+ {
+ 	unsigned int status;
++	struct grlib_apbuart_console *console = &grlib_apbuart_console;
++
+ 	do {
+ 		status = UART_GET_STATUS(port);
+ 	} while (!UART_TX_READY(status));
+ 	UART_PUT_CHAR(port, ch);
++	console->last_putchar_was_newline = (ch == '\n');
+ }
+ 
+-static void
+-apbuart_console_write(struct console *co, const char *s, unsigned int count)
++	static void
++apbuart_console_write_atomic(struct console *co,
++		struct nbcon_write_context *wctxt)
+ {
++	struct grlib_apbuart_console *console = &grlib_apbuart_console;
+ 	struct uart_port *port = &grlib_apbuart_ports[co->index];
+ 	unsigned int status, old_cr, new_cr;
+-	unsigned long flags;
+-	int locked = 1;
+ 
+-	if (oops_in_progress)
+-		locked = uart_port_trylock_irqsave(port, &flags);
+-	else
+-		uart_port_lock_irqsave(port, &flags);
++	if (!nbcon_enter_unsafe(wctxt))
++		return;
+ 	/* First save the CR then disable the interrupts */
+ 	old_cr = UART_GET_CTRL(port);
+ 	new_cr = old_cr & ~(UART_CTRL_RI | UART_CTRL_TI);
+ 	UART_PUT_CTRL(port, new_cr);
+ 
+-	uart_console_write(port, s, count, apbuart_console_putchar);
++	if (!console->last_putchar_was_newline)
++		uart_console_write(port, "\n", 1, apbuart_console_putchar);
+ 
++	uart_console_write(port, wctxt->outbuf, wctxt->len, apbuart_console_putchar);
+ 	/*
+ 	 *      Finally, wait for transmitter to become empty
+ 	 *      and restore the TCR
+@@ -432,14 +453,68 @@ apbuart_console_write(struct console *co, const char *s, unsigned int count)
+ 	} while (!UART_TX_READY(status));
+ 	UART_PUT_CTRL(port, old_cr);
+ 
+-	if (locked)
+-		uart_port_unlock_irqrestore(port, flags);
++	nbcon_exit_unsafe(wctxt);
++}
++static void apbuart_console_write_thread(struct console *co,
++		struct nbcon_write_context *wctxt)
++{
++	struct uart_port *port = &grlib_apbuart_ports[co->index];
++	unsigned int status, old_cr, new_cr;
++
++	if (!nbcon_enter_unsafe(wctxt))
++		return;
++
++	/* First save the CR then disable the interrupts */
++	old_cr = UART_GET_CTRL(port);
++	new_cr = old_cr & ~(UART_CTRL_RI | UART_CTRL_TI);
++	UART_PUT_CTRL(port, new_cr);
++
++	if (nbcon_exit_unsafe(wctxt)) {
++		int len = READ_ONCE(wctxt->len);
++		int i;
++
++		/*
++		 * Write out the message. Toggle unsafe for each byte in order
++		 * to give another (higher priority) context the opportunity
++		 * for a friendly takeover. If such a takeover occurs, this
++		 * context must reacquire ownership in order to perform final
++		 * actions (such as re-enabling the interrupts).
++		 *
++		 * IMPORTANT: wctxt->outbuf and wctxt->len are no longer valid
++		 *	      after a reacquire so writing the message must be
++		 *	      aborted.
++		 */
++		for (i = 0; i < len; i++) {
++			if (!nbcon_enter_unsafe(wctxt))
++				break;
++
++			uart_console_write(port, wctxt->outbuf + i, 1,
++					apbuart_console_putchar);
++
++			if (!nbcon_exit_unsafe(wctxt))
++				break;
++		}
++	}
++
++	while (!nbcon_enter_unsafe(wctxt))
++		nbcon_reacquire_nobuf(wctxt);
++
++
++	/*
++	 *      Finally, wait for transmitter to become empty
++	 *      and restore the TCR
++	 */
++	do {
++		status = UART_GET_STATUS(port);
++	} while (!UART_TX_READY(status));
++	UART_PUT_CTRL(port, old_cr);
+ 
++	nbcon_exit_unsafe(wctxt);
+ }
+ 
+-static void __init
++	static void __init
+ apbuart_console_get_options(struct uart_port *port, int *baud,
+-			    int *parity, int *bits)
++		int *parity, int *bits)
+ {
+ 	if (UART_GET_CTRL(port) & (UART_CTRL_RE | UART_CTRL_TE)) {
+ 
+@@ -472,7 +547,7 @@ static int __init apbuart_console_setup(struct console *co, char *options)
+ 	int ret;
+ 
+ 	pr_debug("apbuart_console_setup co=%p, co->index=%i, options=%s\n",
+-		 co, co->index, options);
++			co, co->index, options);
+ 
+ 	/*
+ 	 * Check whether an invalid uart number has been specified, and
+@@ -508,6 +583,7 @@ static int __init apbuart_console_setup(struct console *co, char *options)
+ 	spin_lock_init(&port->lock);
+ 	uart_port_set_cons(port, co);
+ 	grlib_apbuart_console.clk = clk;
++	grlib_apbuart_console.last_putchar_was_newline = true;
+ 
+ 	if (options)
+ 		uart_parse_options(options, &baud, &parity, &bits, &flow);
+@@ -536,10 +612,13 @@ static struct grlib_apbuart_console grlib_apbuart_console = {
+ 	.clk = NULL,
+ 	.console = {
+ 		.name = "ttyS",
+-		.write = apbuart_console_write,
++		.write_atomic = apbuart_console_write_atomic,
++		.write_thread = apbuart_console_write_thread,
++		.device_lock = apbuart_console_device_lock,
++		.device_unlock = apbuart_console_device_unlock,
+ 		.device = uart_console_device,
+ 		.setup = apbuart_console_setup,
+-		.flags = CON_PRINTBUFFER,
++		.flags = CON_PRINTBUFFER | CON_NBCON,
+ 		.index = -1,
+ 		.data = &grlib_apbuart_driver,
+ 		.exit = apbuart_console_exit,
+-- 
+2.47.3
+

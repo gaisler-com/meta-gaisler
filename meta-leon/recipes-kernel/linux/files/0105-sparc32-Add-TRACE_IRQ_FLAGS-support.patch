@@ -1,0 +1,148 @@
+From 9c648687f35bfffd7220e7784aad28feb3c42a86 Mon Sep 17 00:00:00 2001
+From: Ludwig Rydberg <ludwig.rydberg@gaisler.com>
+Date: Wed, 5 Feb 2025 12:09:46 +0100
+Subject: [PATCH 105/204] sparc32: Add TRACE_IRQ_FLAGS support
+
+Include calls to trace_hardirqs_{on|off} in asm so lockdep does not get
+upset when checking irq state.
+
+When using the functions like local_irq_{enable|disable} in c code, the
+macros includes calls to trace_hardirqs_{on|off}. But this is obviously
+not happening for various asm procedures where interrupts are
+enabled/disabled.
+
+Signed-off-by: Ludwig Rydberg <ludwig.rydberg@gaisler.com>
+---
+ arch/sparc/kernel/entry.S         | 17 +++++++++++++++++
+ arch/sparc/kernel/leon_pmc_idle.S | 30 ++++++++++++++++++++++++++----
+ arch/sparc/kernel/rtrap_32.S      |  8 ++++++++
+ 3 files changed, 51 insertions(+), 4 deletions(-)
+
+diff --git a/arch/sparc/kernel/entry.S b/arch/sparc/kernel/entry.S
+index cc19f8053405..7df5b0d6544f 100644
+--- a/arch/sparc/kernel/entry.S
++++ b/arch/sparc/kernel/entry.S
+@@ -233,9 +233,18 @@ real_irq_continue:
+ 	wr	%g2, PSR_ET, %psr
+ 	WRITE_PAUSE
+ 	mov	%l7, %o0		! irq level
++#ifdef CONFIG_TRACE_IRQFLAGS
++	call	trace_hardirqs_off
++	 nop
++#endif
++
+ patch_handler_irq:
+ 	call	handler_irq
+ 	 add	%sp, STACKFRAME_SZ, %o1	! pt_regs ptr
++#ifdef CONFIG_TRACE_IRQFLAGS
++	call	trace_hardirqs_on
++	 nop
++#endif
+ 	or	%l0, PSR_PIL, %g2	! restore PIL after handler_irq
+ 	wr	%g2, PSR_ET, %psr	! keep ET up
+ 	WRITE_PAUSE
+@@ -407,8 +416,16 @@ smpleon_ipi:
+ 	WRITE_PAUSE
+ 	wr	%g2, PSR_ET, %psr
+ 	WRITE_PAUSE
++#ifdef CONFIG_TRACE_IRQFLAGS
++	call	trace_hardirqs_off
++	 nop
++#endif
+ 	call	leonsmp_ipi_interrupt
+ 	 add	%sp, STACKFRAME_SZ, %o0 ! pt_regs
++#ifdef CONFIG_TRACE_IRQFLAGS
++	call	trace_hardirqs_on
++	 nop
++#endif
+ 	wr	%l0, PSR_ET, %psr
+ 	WRITE_PAUSE
+ 	RESTORE_ALL
+diff --git a/arch/sparc/kernel/leon_pmc_idle.S b/arch/sparc/kernel/leon_pmc_idle.S
+index fb25c47fa428..bc0d05582319 100644
+--- a/arch/sparc/kernel/leon_pmc_idle.S
++++ b/arch/sparc/kernel/leon_pmc_idle.S
+@@ -4,6 +4,7 @@
+ #include <asm/leon.h>
+ #include <asm/leon_amba.h>
+ #include <asm/psr.h>
++#include <asm/ptrace.h>
+ 
+ /*
+  * CPU idle callback function for systems that need some extra handling
+@@ -27,6 +28,11 @@
+ 	.globl		pmc_leon_do_cpu_idle_fixup
+ 	.type		pmc_leon_idle_fixup,#function
+ pmc_leon_idle_fixup:
++#ifdef CONFIG_TRACE_IRQFLAGS
++	save  %sp, -STACKFRAME_SZ, %sp
++	call	trace_hardirqs_on
++	 nop
++#endif
+ 	set leon3_irqctrl_regs, %g1
+ 	ld  [%g1], %g2
+ 	rd  %psr, %g1
+@@ -44,14 +50,25 @@ pmc_leon_do_cpu_idle_fixup:
+ 
+ 	lda  [ %g2 ] ASI_LEON_BYPASS, %g0
+ 	.align 32
+-	retl
+-	 nop
++#ifdef CONFIG_TRACE_IRQFLAGS
++	ret
++	 restore
++#else
++	 retl
++	  nop
++#endif
++
+ 	.size		pmc_leon_idle_fixup,.-pmc_leon_idle_fixup
+ 
+ 	.globl		pmc_leon_idle_default, pmc_leon_do_cpu_idle
+ 	.globl		pmc_leon_enter_cpu_idle
+ 	.type		pmc_leon_idle_default,#function
+ pmc_leon_idle_default:
++#ifdef CONFIG_TRACE_IRQFLAGS
++	save  %sp, -STACKFRAME_SZ, %sp
++	call	trace_hardirqs_on
++	 nop
++#endif
+ 	rd  %psr, %g1
+ 	andn  %g1, PSR_PIL, %g1
+ pmc_leon_enter_cpu_idle:
+@@ -63,6 +80,11 @@ pmc_leon_enter_cpu_idle:
+ 	WRITE_PAUSE
+ pmc_leon_do_cpu_idle:
+ 	wr  %g0, %asr19
+-	retl
+-	 nop
++#ifdef CONFIG_TRACE_IRQFLAGS
++	ret
++	 restore
++#else
++	 retl
++	  nop
++#endif
+ 	.size		pmc_leon_idle_default,.-pmc_leon_idle_default
+diff --git a/arch/sparc/kernel/rtrap_32.S b/arch/sparc/kernel/rtrap_32.S
+index 4271f67f10d2..cd261cddbb1b 100644
+--- a/arch/sparc/kernel/rtrap_32.S
++++ b/arch/sparc/kernel/rtrap_32.S
+@@ -204,6 +204,14 @@ ret_trap_kernel_cond_resched:
+ 	call    preempt_schedule_irq
+ 	 nop
+ 
++#ifdef CONFIG_TRACE_IRQFLAGS
++	andcc	%t_psr, PSR_PIL, %g0
++	bne	1f
++	 nop
++	call	trace_hardirqs_on
++	 nop
++1:
++#endif
+ 	wr	%t_psr, 0x0, %psr
+ 	WRITE_PAUSE
+ #endif
+-- 
+2.47.3
+

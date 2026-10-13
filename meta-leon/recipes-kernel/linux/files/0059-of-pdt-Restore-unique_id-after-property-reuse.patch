@@ -1,0 +1,47 @@
+From fc1eb054f2319a44a984f45915092c35989a4645 Mon Sep 17 00:00:00 2001
+From: Ludwig Rydberg <ludwig.rydberg@gaisler.com>
+Date: Tue, 11 Mar 2025 11:47:13 +0100
+Subject: [PATCH 059/204] of/pdt: Restore unique_id after property reuse
+
+Restore the unique_id field of a pre-allocated struct property after it
+has been cleared to prevent nodes from having non-unique IDs in the
+device tree.
+
+In the openpromfs implementation, the unique_id field is used as the ino
+argument in the dir_emit() calls. If an invalid unique_id is used, it
+triggers warnings when accessing the filesystem.
+
+For example, running:
+
+$ mount -t openpromfs nodev /mnt
+$ find /mnt
+
+Results in errors like:
+VFS: Lookup of '.node' in openpromfs would have caused loop
+
+Signed-off-by: Ludwig Rydberg <ludwig.rydberg@gaisler.com>
+---
+ drivers/of/pdt.c | 4 ++++
+ 1 file changed, 4 insertions(+)
+
+diff --git a/drivers/of/pdt.c b/drivers/of/pdt.c
+index 7eda43c66c91..e706c1136051 100644
+--- a/drivers/of/pdt.c
++++ b/drivers/of/pdt.c
+@@ -72,9 +72,13 @@ static struct property * __init of_pdt_build_one_prop(phandle node, char *prev,
+ 	int err;
+ 
+ 	if (tmp) {
++		unsigned int unique_id;
++
+ 		p = tmp;
++		unique_id = p->unique_id;
+ 		memset(p, 0, sizeof(*p) + 32);
+ 		tmp = NULL;
++		p->unique_id = unique_id;
+ 	} else {
+ 		p = prom_early_alloc(sizeof(struct property) + 32);
+ 		of_pdt_incr_unique_id(p);
+-- 
+2.47.3
+

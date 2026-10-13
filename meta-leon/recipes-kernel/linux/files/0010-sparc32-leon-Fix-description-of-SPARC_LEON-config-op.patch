@@ -1,0 +1,27 @@
+From 6fc12005d62925bd257bb2f155e3a9a1253ceb89 Mon Sep 17 00:00:00 2001
+From: Andreas Larsson <andreas@gaisler.com>
+Date: Thu, 6 Jul 2017 10:30:27 +0200
+Subject: [PATCH 010/204] sparc32,leon: Fix description of SPARC_LEON config
+ option
+
+Signed-off-by: Andreas Larsson <andreas@gaisler.com>
+---
+ arch/sparc/Kconfig | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
+
+diff --git a/arch/sparc/Kconfig b/arch/sparc/Kconfig
+index 9b3b23d941a0..23e050869c49 100644
+--- a/arch/sparc/Kconfig
++++ b/arch/sparc/Kconfig
+@@ -378,7 +378,7 @@ config SPARC_LEON
+ 	select USB_UHCI_BIG_ENDIAN_MMIO
+ 	select USB_UHCI_BIG_ENDIAN_DESC
+ 	help
+-	  If you say Y here if you are running on a SPARC-LEON processor.
++	  Say Y here if you are running on a SPARC-LEON processor.
+ 	  The LEON processor is a synthesizable VHDL model of the
+ 	  SPARC-v8 standard. LEON is  part of the GRLIB collection of
+ 	  IP cores that are distributed under GPL. GRLIB can be downloaded
+-- 
+2.47.3
+

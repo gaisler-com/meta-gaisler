@@ -1,0 +1,144 @@
+From f78720f967883624ace6daf30546e1380cca4628 Mon Sep 17 00:00:00 2001
+From: Ludwig Rydberg <ludwig.rydberg@gaisler.com>
+Date: Thu, 11 Jan 2024 15:38:28 +0100
+Subject: [PATCH 051/204] tty: serial: apbuart_console: Add clock gate handling
+
+Ensure that the clock is managed/enabled if the device has
+defined a clock gate.
+
+Signed-off-by: Ludwig Rydberg <ludwig.rydberg@gaisler.com>
+---
+ drivers/tty/serial/apbuart.c | 71 +++++++++++++++++++++++++++++++-----
+ 1 file changed, 61 insertions(+), 10 deletions(-)
+
+diff --git a/drivers/tty/serial/apbuart.c b/drivers/tty/serial/apbuart.c
+index 1571ca9ef2a5..624f63bf643b 100644
+--- a/drivers/tty/serial/apbuart.c
++++ b/drivers/tty/serial/apbuart.c
+@@ -26,6 +26,7 @@
+ #include <linux/io.h>
+ #include <linux/serial_core.h>
+ #include <asm/irq.h>
++#include <linux/clk.h>
+ 
+ #include "apbuart.h"
+ 
+@@ -387,6 +388,13 @@ static void apbuart_flush_fifo(struct uart_port *port)
+ 
+ #ifdef CONFIG_SERIAL_GRLIB_GAISLER_APBUART_CONSOLE
+ 
++struct grlib_apbuart_console {
++	struct clk *clk;
++	struct console console;
++};
++
++static struct grlib_apbuart_console grlib_apbuart_console;
++
+ static void apbuart_console_putchar(struct uart_port *port, unsigned char ch)
+ {
+ 	unsigned int status;
+@@ -445,10 +453,13 @@ apbuart_console_get_options(struct uart_port *port, int *baud,
+ static int __init apbuart_console_setup(struct console *co, char *options)
+ {
+ 	struct uart_port *port;
++	struct device_node *np;
++	struct clk *clk;
+ 	int baud = 38400;
+ 	int bits = 8;
+ 	int parity = 'n';
+ 	int flow = 'n';
++	int ret;
+ 
+ 	pr_debug("apbuart_console_setup co=%p, co->index=%i, options=%s\n",
+ 		 co, co->index, options);
+@@ -462,6 +473,29 @@ static int __init apbuart_console_setup(struct console *co, char *options)
+ 		co->index = 0;
+ 
+ 	port = &grlib_apbuart_ports[co->index];
++	np = grlib_apbuart_nodes[co->index];
++
++	/* Enable clock gate (ignore if it does not exist)  */
++	clk = of_clk_get_by_name(np, "gate");
++	if (IS_ERR(clk)) {
++		if (PTR_ERR(clk) != -EINVAL && PTR_ERR(clk) != -ENOENT)
++			return PTR_ERR(clk);
++
++		/*
++		 * Clock framework support is optional, continue on
++		 * anyways if we don't find a matching clock.
++		 */
++		clk = NULL;
++	}
++
++	ret = clk_prepare_enable(clk);
++	if (ret) {
++		pr_err("failed to enable clk.\n");
++		clk_put(clk);
++		return ret;
++	}
++
++	grlib_apbuart_console.clk = clk;
+ 
+ 	spin_lock_init(&port->lock);
+ 
+@@ -473,16 +507,33 @@ static int __init apbuart_console_setup(struct console *co, char *options)
+ 	return uart_set_options(port, co, baud, parity, bits, flow);
+ }
+ 
++static int __init apbuart_console_exit(struct console *co)
++{
++	struct clk *clk;
++
++	clk = grlib_apbuart_console.clk;
++	/* Disable clock gate (ignore if it does not exist)  */
++	if (!IS_ERR_OR_NULL(clk)) {
++		clk_disable_unprepare(clk);
++		clk_put(clk);
++	}
++	return 0;
++}
++
+ static struct uart_driver grlib_apbuart_driver;
+ 
+-static struct console grlib_apbuart_console = {
+-	.name = "ttyS",
+-	.write = apbuart_console_write,
+-	.device = uart_console_device,
+-	.setup = apbuart_console_setup,
+-	.flags = CON_PRINTBUFFER,
+-	.index = -1,
+-	.data = &grlib_apbuart_driver,
++static struct grlib_apbuart_console grlib_apbuart_console = {
++	.clk = NULL,
++	.console = {
++		.name = "ttyS",
++		.write = apbuart_console_write,
++		.device = uart_console_device,
++		.setup = apbuart_console_setup,
++		.flags = CON_PRINTBUFFER,
++		.index = -1,
++		.data = &grlib_apbuart_driver,
++		.exit = apbuart_console_exit,
++	}
+ };
+ 
+ 
+@@ -492,13 +543,13 @@ static int __init apbuart_console_init(void)
+ {
+ 	if (grlib_apbuart_configure())
+ 		return -ENODEV;
+-	register_console(&grlib_apbuart_console);
++	register_console(&grlib_apbuart_console.console);
+ 	return 0;
+ }
+ 
+ console_initcall(apbuart_console_init);
+ 
+-#define APBUART_CONSOLE	(&grlib_apbuart_console)
++#define APBUART_CONSOLE	(&grlib_apbuart_console.console)
+ #else
+ #define APBUART_CONSOLE	NULL
+ #endif
+-- 
+2.47.3
+

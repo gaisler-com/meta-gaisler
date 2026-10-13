@@ -1,0 +1,537 @@
+From 951c3f4c64e481d0873025044d05e75688517267 Mon Sep 17 00:00:00 2001
+From: Ludwig Rydberg <ludwig.rydberg@gaisler.com>
+Date: Sun, 21 Sep 2025 23:34:19 +0200
+Subject: [PATCH 162/204] net: greth: Make descriptor lookup generic
+
+Let the hwif provide information about the descriptor length and lookup
+descriptor entries using the greth_get_{tx|rx}bd helper functions
+
+Signed-off-by: Ludwig Rydberg <ludwig.rydberg@gaisler.com>
+---
+ drivers/net/ethernet/aeroflex/greth.h      | 34 --------
+ drivers/net/ethernet/aeroflex/greth_gbit.c | 59 +++++++++++--
+ drivers/net/ethernet/aeroflex/greth_hw.h   |  1 +
+ drivers/net/ethernet/aeroflex/greth_main.c | 96 +++++++++++-----------
+ 4 files changed, 100 insertions(+), 90 deletions(-)
+
+diff --git a/drivers/net/ethernet/aeroflex/greth.h b/drivers/net/ethernet/aeroflex/greth.h
+index 655a38574ab1..20b74c999722 100644
+--- a/drivers/net/ethernet/aeroflex/greth.h
++++ b/drivers/net/ethernet/aeroflex/greth.h
+@@ -23,43 +23,15 @@
+ 
+ #define GRETH_STATUS_PHYSTAT  0x100
+ 
+-#define GRETH_BD_EN 0x800
+-#define GRETH_BD_WR 0x1000
+-#define GRETH_BD_IE 0x2000
+-#define GRETH_BD_LEN 0x7FF
+-
+ #define GRETH_TXEN 0x1
+ #define GRETH_INT_TE 0x2
+ #define GRETH_INT_TX 0x8
+ #define GRETH_TXI 0x4
+-#define GRETH_TXBD_STATUS 0x0001C000
+-#define GRETH_TXBD_MORE 0x20000
+-#define GRETH_TXBD_IPCS 0x40000
+-#define GRETH_TXBD_TCPCS 0x80000
+-#define GRETH_TXBD_UDPCS 0x100000
+-#define GRETH_TXBD_CSALL (GRETH_TXBD_IPCS | GRETH_TXBD_TCPCS | GRETH_TXBD_UDPCS)
+-#define GRETH_TXBD_ERR_LC 0x10000
+-#define GRETH_TXBD_ERR_UE 0x4000
+-#define GRETH_TXBD_ERR_AL 0x8000
+ 
+ #define GRETH_INT_RE         0x1
+ #define GRETH_INT_RX         0x4
+ #define GRETH_RXEN           0x2
+ #define GRETH_RXI            0x8
+-#define GRETH_RXBD_STATUS    0xFFFFC000
+-#define GRETH_RXBD_ERR_AE    0x4000
+-#define GRETH_RXBD_ERR_FT    0x8000
+-#define GRETH_RXBD_ERR_CRC   0x10000
+-#define GRETH_RXBD_ERR_OE    0x20000
+-#define GRETH_RXBD_ERR_LE    0x40000
+-#define GRETH_RXBD_IP        0x80000
+-#define GRETH_RXBD_IP_CSERR  0x100000
+-#define GRETH_RXBD_UDP       0x200000
+-#define GRETH_RXBD_UDP_CSERR 0x400000
+-#define GRETH_RXBD_TCP       0x800000
+-#define GRETH_RXBD_TCP_CSERR 0x1000000
+-#define GRETH_RXBD_IP_FRAG   0x2000000
+-#define GRETH_RXBD_MCAST     0x4000000
+ 
+ /* Descriptor parameters */
+ #define GRETH_TXBD_NUM 128
+@@ -97,12 +69,6 @@ struct greth_regs {
+ 	u32 hash_lsb;
+ };
+ 
+-/* GRETH buffer descriptor */
+-struct greth_bd {
+-	u32 stat;
+-	u32 addr;
+-};
+-
+ struct greth_private {
+ 	struct sk_buff *rx_skbuff[GRETH_RXBD_NUM];
+ 	struct sk_buff *tx_skbuff[GRETH_TXBD_NUM];
+diff --git a/drivers/net/ethernet/aeroflex/greth_gbit.c b/drivers/net/ethernet/aeroflex/greth_gbit.c
+index 3cc5eb81228d..648113f7f717 100644
+--- a/drivers/net/ethernet/aeroflex/greth_gbit.c
++++ b/drivers/net/ethernet/aeroflex/greth_gbit.c
+@@ -24,6 +24,48 @@
+ #define GRETH_CTRL_GA         0x8000000
+ #define GRETH_CTRL_EA         0x80000000
+ 
++/* Buffer size.
++ * Gbit MAC uses tagged maximum frame size which is 1518 excluding CRC.
++ * Set to 1520 to make all buffers word aligned for non-gbit MAC.
++ */
++#define MAX_FRAME_SIZE		1520
++
++#define GRETH_BD_EN 0x800
++#define GRETH_BD_WR 0x1000
++#define GRETH_BD_IE 0x2000
++#define GRETH_BD_LEN 0x7FF
++
++#define GRETH_TXBD_STATUS 0x0001C000
++#define GRETH_TXBD_MORE 0x20000
++#define GRETH_TXBD_IPCS 0x40000
++#define GRETH_TXBD_TCPCS 0x80000
++#define GRETH_TXBD_UDPCS 0x100000
++#define GRETH_TXBD_CSALL (GRETH_TXBD_IPCS | GRETH_TXBD_TCPCS | GRETH_TXBD_UDPCS)
++#define GRETH_TXBD_ERR_LC 0x10000
++#define GRETH_TXBD_ERR_UE 0x4000
++#define GRETH_TXBD_ERR_AL 0x8000
++
++#define GRETH_RXBD_STATUS    0xFFFFC000
++#define GRETH_RXBD_ERR_AE    0x4000
++#define GRETH_RXBD_ERR_FT    0x8000
++#define GRETH_RXBD_ERR_CRC   0x10000
++#define GRETH_RXBD_ERR_OE    0x20000
++#define GRETH_RXBD_ERR_LE    0x40000
++#define GRETH_RXBD_IP        0x80000
++#define GRETH_RXBD_IP_CSERR  0x100000
++#define GRETH_RXBD_UDP       0x200000
++#define GRETH_RXBD_UDP_CSERR 0x400000
++#define GRETH_RXBD_TCP       0x800000
++#define GRETH_RXBD_TCP_CSERR 0x1000000
++#define GRETH_RXBD_IP_FRAG   0x2000000
++#define GRETH_RXBD_MCAST     0x4000000
++
++/* GRETH buffer descriptor */
++struct greth_gbit_bd {
++	u32 stat;
++	u32 addr;
++};
++
+ static void greth_gbit_set_txbd_base(struct greth_hw *self, dma_addr_t addr)
+ {
+ 	struct greth_regs __iomem *regs = self->regs;
+@@ -40,21 +82,21 @@ static void greth_gbit_set_rxbd_base(struct greth_hw *self, dma_addr_t addr)
+ 
+ static u32 greth_gbit_get_status(struct greth_hw *self, void *desc)
+ {
+-	struct greth_bd *bdp = desc;
++	struct greth_gbit_bd *bdp = desc;
+ 
+ 	return greth_read_bd(&bdp->stat);
+ }
+ 
+ static void greth_gbit_set_addr(struct greth_hw *self, void *desc, dma_addr_t addr)
+ {
+-	struct greth_bd *bpd = desc;
++	struct greth_gbit_bd *bpd = desc;
+ 
+ 	greth_write_bd(&bpd->addr, addr);
+ }
+ 
+ static dma_addr_t greth_gbit_get_addr(struct greth_hw *self, void *desc)
+ {
+-	struct greth_bd *bpd = desc;
++	struct greth_gbit_bd *bpd = desc;
+ 
+ 	return greth_read_bd(&bpd->addr);
+ }
+@@ -81,14 +123,14 @@ static bool greth_gbit_is_completed(struct greth_hw *self, void *desc, u32 statu
+ 
+ static void greth_gbit_clear(struct greth_hw *self, void *desc)
+ {
+-	struct greth_bd *bdp = desc;
++	struct greth_gbit_bd *bdp = desc;
+ 
+ 	greth_write_bd(&bdp->stat, 0);
+ }
+ 
+ static u32 greth_gbit_get_pkt_len(struct greth_hw *self, void *desc)
+ {
+-	struct greth_bd *bdp = desc;
++	struct greth_gbit_bd *bdp = desc;
+ 
+ 	return greth_read_bd(&bdp->stat) & GRETH_BD_LEN;
+ }
+@@ -112,7 +154,7 @@ static bool greth_gbit_rxbd_is_hw_checksummed(struct greth_hw *self, u32 status)
+ 
+ static void greth_gbit_txbd_set_en_bit(struct greth_hw *self, void *desc)
+ {
+-	struct greth_bd *bdp = desc;
++	struct greth_gbit_bd *bdp = desc;
+ 	u32 status;
+ 
+ 	status = greth_read_bd(&bdp->stat);
+@@ -155,7 +197,7 @@ static bool greth_gbit_rxbd_get_errors(struct greth_hw *self, u32 status,
+ static void greth_gbit_txbd_enable(struct greth_hw *self, void *desc,
+ 				   struct greth_hw_txbd_enable_params *params)
+ {
+-	struct greth_bd *bdp = desc;
++	struct greth_gbit_bd *bdp = desc;
+ 	u32 status = 0;
+ 
+ 	if (params->more)
+@@ -181,7 +223,7 @@ static void greth_gbit_txbd_enable(struct greth_hw *self, void *desc,
+ static void greth_gbit_rxbd_enable(struct greth_hw *self, void *desc, bool wrap)
+ {
+ 	u32 status = GRETH_BD_EN | GRETH_BD_IE;
+-	struct greth_bd *bdp = desc;
++	struct greth_gbit_bd *bdp = desc;
+ 
+ 	if (wrap)
+ 		status |= GRETH_BD_WR;
+@@ -193,6 +235,7 @@ static const struct greth_hwif greth_gbit_hwif = {
+ 	.hw_caps_init = greth_gbit_hw_caps_init,
+ 	.hw_cfg = {
+ 		.desc_ring_sz_bytes = 1024,
++		.bd_desc_len = sizeof(struct greth_gbit_bd),
+ 	},
+ 	.txbd_ops = {
+ 		.set_bd_base = greth_gbit_set_txbd_base,
+diff --git a/drivers/net/ethernet/aeroflex/greth_hw.h b/drivers/net/ethernet/aeroflex/greth_hw.h
+index 9992f14ca5cd..da42e83a3c1a 100644
+--- a/drivers/net/ethernet/aeroflex/greth_hw.h
++++ b/drivers/net/ethernet/aeroflex/greth_hw.h
+@@ -14,6 +14,7 @@ struct greth_hw_caps {
+ 
+ struct greth_hw_cfg {
+ 	u32 desc_ring_sz_bytes;
++	u32 bd_desc_len;
+ };
+ 
+ struct greth_hw_txbd_errors {
+diff --git a/drivers/net/ethernet/aeroflex/greth_main.c b/drivers/net/ethernet/aeroflex/greth_main.c
+index 76749dcc42ac..b3c702eff6ae 100644
+--- a/drivers/net/ethernet/aeroflex/greth_main.c
++++ b/drivers/net/ethernet/aeroflex/greth_main.c
+@@ -89,6 +89,16 @@ static void greth_set_multicast_list(struct net_device *dev);
+ #define SKIP_TX(N, C)   (((N) + C) & GRETH_TXBD_NUM_MASK)
+ #define NEXT_RX(N)      (((N) + 1) & GRETH_RXBD_NUM_MASK)
+ 
++static inline void *greth_get_txbd(struct greth_private *greth, u32 index)
++{
++	return greth->tx_bd_base + (greth->hw.hwif->hw_cfg.bd_desc_len * index);
++}
++
++static inline void *greth_get_rxbd(struct greth_private *greth, u32 index)
++{
++	return greth->rx_bd_base + (greth->hw.hwif->hw_cfg.bd_desc_len * index);
++}
++
+ static void greth_print_rx_packet(void *addr, int len)
+ {
+ 	print_hex_dump(KERN_DEBUG, "RX: ", DUMP_PREFIX_OFFSET, 16, 1,
+@@ -158,17 +168,16 @@ static void greth_clean_rings(struct greth_private *greth)
+ {
+ 	const struct greth_rxbd_ops *rxbd_ops = &greth->hw.hwif->rxbd_ops;
+ 	const struct greth_txbd_ops *txbd_ops = &greth->hw.hwif->txbd_ops;
+-	struct greth_bd *tx_bd_base = greth->tx_bd_base;
+-	struct greth_bd *rx_bdp = greth->rx_bd_base;
+-	struct greth_bd *tx_bdp = greth->tx_bd_base;
++	void *rx_bdp, *tx_bdp;
+ 	dma_addr_t dma_addr;
+ 	int i;
+ 
+ 	if (greth->hw.hw_caps.gbit_mac) {
+ 
+ 		/* Free and unmap RX buffers */
+-		for (i = 0; i < GRETH_RXBD_NUM; i++, rx_bdp++) {
++		for (i = 0; i < GRETH_RXBD_NUM; i++) {
+ 			if (greth->rx_skbuff[i] != NULL) {
++				rx_bdp = greth_get_rxbd(greth, i);
+ 				dma_addr = rxbd_ops->get_addr(&greth->hw, rx_bdp);
+ 				dev_kfree_skb(greth->rx_skbuff[i]);
+ 				dma_unmap_single(greth->dev, dma_addr,
+@@ -182,7 +191,7 @@ static void greth_clean_rings(struct greth_private *greth)
+ 
+ 			struct sk_buff *skb = greth->tx_skbuff[greth->tx_last];
+ 			int nr_frags = skb_shinfo(skb)->nr_frags;
+-			tx_bdp = tx_bd_base + greth->tx_last;
++			tx_bdp = greth_get_txbd(greth, greth->tx_last);
+ 			greth->tx_last = NEXT_TX(greth->tx_last);
+ 			dma_addr = txbd_ops->get_addr(&greth->hw, tx_bdp);
+ 
+@@ -191,9 +200,8 @@ static void greth_clean_rings(struct greth_private *greth)
+ 
+ 			for (i = 0; i < nr_frags; i++) {
+ 				skb_frag_t *frag = &skb_shinfo(skb)->frags[i];
+-				tx_bdp = tx_bd_base + greth->tx_last;
++				tx_bdp = greth_get_txbd(greth, greth->tx_last);
+ 				dma_addr = txbd_ops->get_addr(&greth->hw, tx_bdp);
+-
+ 				dma_unmap_page(greth->dev, dma_addr,
+ 					       skb_frag_size(frag),
+ 					       DMA_TO_DEVICE);
+@@ -207,13 +215,15 @@ static void greth_clean_rings(struct greth_private *greth)
+ 
+ 	} else { /* 10/100 Mbps MAC */
+ 
+-		for (i = 0; i < GRETH_RXBD_NUM; i++, rx_bdp++) {
++		for (i = 0; i < GRETH_RXBD_NUM; i++) {
++			rx_bdp = greth_get_rxbd(greth, i);
+ 			kfree(greth->rx_bufs[i]);
+ 			dma_addr = rxbd_ops->get_addr(&greth->hw, rx_bdp);
+ 			dma_unmap_single(greth->dev, dma_addr, MAX_FRAME_SIZE,
+ 					 DMA_FROM_DEVICE);
+ 		}
+-		for (i = 0; i < GRETH_TXBD_NUM; i++, tx_bdp++) {
++		for (i = 0; i < GRETH_TXBD_NUM; i++) {
++			tx_bdp = greth_get_txbd(greth, i);
+ 			kfree(greth->tx_bufs[i]);
+ 			dma_addr = txbd_ops->get_addr(&greth->hw, tx_bdp);
+ 			dma_unmap_single(greth->dev,
+@@ -227,13 +237,10 @@ static void greth_clean_rings(struct greth_private *greth)
+ static int greth_init_rings(struct greth_private *greth)
+ {
+ 	struct sk_buff *skb;
+-	struct greth_bd *rx_bd, *tx_bd;
+ 	u32 dma_addr;
++	void *bpd;
+ 	int i;
+ 
+-	rx_bd = greth->rx_bd_base;
+-	tx_bd = greth->tx_bd_base;
+-
+ 	/* Initialize descriptor rings and buffers */
+ 	if (greth->hw.hw_caps.gbit_mac) {
+ 
+@@ -256,8 +263,9 @@ static int greth_init_rings(struct greth_private *greth)
+ 				goto cleanup;
+ 			}
+ 			greth->rx_skbuff[i] = skb;
+-			greth->hw.hwif->rxbd_ops.set_addr(&greth->hw, &rx_bd[i], dma_addr);
+-			greth->hw.hwif->rxbd_ops.enable(&greth->hw, &rx_bd[i],
++			bpd = greth_get_rxbd(greth, i);
++			greth->hw.hwif->rxbd_ops.set_addr(&greth->hw, bpd, dma_addr);
++			greth->hw.hwif->rxbd_ops.enable(&greth->hw, bpd,
+ 							i == GRETH_RXBD_NUM - 1);
+ 		}
+ 
+@@ -284,8 +292,9 @@ static int greth_init_rings(struct greth_private *greth)
+ 					dev_err(greth->dev, "Could not create initial DMA mapping\n");
+ 				goto cleanup;
+ 			}
+-			greth->hw.hwif->rxbd_ops.set_addr(&greth->hw, &rx_bd[i], dma_addr);
+-			greth->hw.hwif->rxbd_ops.enable(&greth->hw, &rx_bd[i],
++			bpd = greth_get_rxbd(greth, i);
++			greth->hw.hwif->rxbd_ops.set_addr(&greth->hw, bpd, dma_addr);
++			greth->hw.hwif->rxbd_ops.enable(&greth->hw, bpd,
+ 							i == GRETH_RXBD_NUM - 1);
+ 		}
+ 		for (i = 0; i < GRETH_TXBD_NUM; i++) {
+@@ -308,8 +317,9 @@ static int greth_init_rings(struct greth_private *greth)
+ 					dev_err(greth->dev, "Could not create initial DMA mapping\n");
+ 				goto cleanup;
+ 			}
+-			greth->hw.hwif->txbd_ops.set_addr(&greth->hw, &tx_bd[i], dma_addr);
+-			greth->hw.hwif->txbd_ops.clear(&greth->hw, &tx_bd[i]);
++			bpd = greth_get_txbd(greth, i);
++			greth->hw.hwif->txbd_ops.set_addr(&greth->hw, bpd, dma_addr);
++			greth->hw.hwif->txbd_ops.clear(&greth->hw, bpd);
+ 		}
+ 	}
+ 
+@@ -389,11 +399,10 @@ greth_start_xmit(struct sk_buff *skb, struct net_device *dev)
+ {
+ 	struct greth_hw_txbd_enable_params tx_params = {0};
+ 	struct greth_private *greth = netdev_priv(dev);
+-	struct greth_bd *tx_bd_base = greth->tx_bd_base;
+-	struct greth_bd *bdp;
+ 	int err = NETDEV_TX_OK;
+ 	unsigned long flags;
+ 	u32 dma_addr, ctrl;
++	void *bdp;
+ 
+ 	/* Clean TX Ring */
+ 	greth_clean_tx(greth->netdev);
+@@ -418,7 +427,7 @@ greth_start_xmit(struct sk_buff *skb, struct net_device *dev)
+ 		goto out;
+ 	}
+ 
+-	bdp = tx_bd_base + greth->tx_next;
++	bdp = greth_get_txbd(greth, greth->tx_next);
+ 	dma_addr = greth->hw.hwif->txbd_ops.get_addr(&greth->hw, bdp);
+ 
+ 	memcpy((unsigned char *) phys_to_virt(dma_addr), skb->data, skb->len);
+@@ -463,13 +472,12 @@ greth_start_xmit_gbit(struct sk_buff *skb, struct net_device *dev)
+ 	struct greth_hw_txbd_enable_params tx_params = {0};
+ 	struct greth_private *greth = netdev_priv(dev);
+ 	int curr_tx, nr_frags, i, err = NETDEV_TX_OK;
+-	struct greth_bd *tx_bd_base, *bdp;
+ 	unsigned long flags;
+ 	u32 dma_addr;
+ 	u16 tx_last;
++	void *bdp;
+ 
+ 	nr_frags = skb_shinfo(skb)->nr_frags;
+-	tx_bd_base = greth->tx_bd_base;
+ 	tx_last = greth->tx_last;
+ 	rmb(); /* tx_last is updated by the poll task */
+ 
+@@ -497,7 +505,7 @@ greth_start_xmit_gbit(struct sk_buff *skb, struct net_device *dev)
+ 	tx_params.wrap = greth->tx_next == GRETH_TXBD_NUM_MASK;
+ 	tx_params.pkt_len = skb_headlen(skb);
+ 
+-	bdp = tx_bd_base + greth->tx_next;
++	bdp = greth_get_txbd(greth, greth->tx_next);
+ 	greth->hw.hwif->txbd_ops.enable(&greth->hw, bdp, &tx_params);
+ 	dma_addr = dma_map_single(greth->dev, skb->data, skb_headlen(skb), DMA_TO_DEVICE);
+ 
+@@ -512,7 +520,7 @@ greth_start_xmit_gbit(struct sk_buff *skb, struct net_device *dev)
+ 	for (i = 0; i < nr_frags; i++) {
+ 		skb_frag_t *frag = &skb_shinfo(skb)->frags[i];
+ 		greth->tx_skbuff[curr_tx] = NULL;
+-		bdp = tx_bd_base + curr_tx;
++		bdp = greth_get_txbd(greth, curr_tx);
+ 
+ 		tx_params.enable = true;
+ 		tx_params.chksum = skb->ip_summed == CHECKSUM_PARTIAL;
+@@ -540,7 +548,7 @@ greth_start_xmit_gbit(struct sk_buff *skb, struct net_device *dev)
+ 	wmb();
+ 
+ 	/* Enable the descriptor chain by enabling the first descriptor */
+-	bdp = tx_bd_base + greth->tx_next;
++	bdp = greth_get_txbd(greth, greth->tx_next);
+ 	greth->hw.hwif->txbd_ops.set_en_bit(&greth->hw, bdp);
+ 
+ 	spin_lock_irqsave(&greth->devlock, flags); /*save from poll/irq*/
+@@ -557,7 +565,7 @@ greth_start_xmit_gbit(struct sk_buff *skb, struct net_device *dev)
+ 		dma_addr_t dma_addr;
+ 		u32 status, pkt_len;
+ 
+-		bdp = tx_bd_base + greth->tx_next + i;
++		bdp = greth_get_txbd(greth, greth->tx_next + i);
+ 		dma_addr = txbd_ops->get_addr(&greth->hw, bdp);
+ 		status = txbd_ops->get_status(&greth->hw, bdp);
+ 		pkt_len = txbd_ops->get_pkt_len(&greth->hw, bdp);
+@@ -612,15 +620,13 @@ static void greth_clean_tx(struct net_device *dev)
+ {
+ 	struct greth_hw_txbd_errors errors = {0};
+ 	struct greth_private *greth;
+-	struct greth_bd *tx_bd_base;
+-	struct greth_bd *bdp;
++	void *bdp;
+ 	u32 stat;
+ 
+ 	greth = netdev_priv(dev);
+-	tx_bd_base = greth->tx_bd_base;
+ 
+ 	while (1) {
+-		bdp = tx_bd_base + greth->tx_last;
++		bdp = greth_get_txbd(greth, greth->tx_last);
+ 		GRETH_REGSAVE(greth->hw.regs->status, GRETH_INT_TE | GRETH_INT_TX);
+ 		mb();
+ 		stat = greth->hw.hwif->txbd_ops.get_status(&greth->hw, bdp);
+@@ -675,17 +681,15 @@ static inline void greth_update_tx_stats(struct net_device *dev, u32 stat)
+ static void greth_clean_tx_gbit(struct net_device *dev)
+ {
+ 	const struct greth_txbd_ops *txbd_ops;
+-	struct greth_bd *bdp, *bdp_last_frag;
+ 	struct greth_private *greth;
+-	struct greth_bd *tx_bd_base;
+ 	struct sk_buff *skb = NULL;
+-	u32 stat;
++	void *bdp, *bdp_last_frag;
+ 	int nr_frags, i;
+ 	u16 tx_last;
++	u32 stat;
+ 
+ 	greth = netdev_priv(dev);
+ 	tx_last = greth->tx_last;
+-	tx_bd_base = greth->tx_bd_base;
+ 	txbd_ops = &greth->hw.hwif->txbd_ops;
+ 
+ 	while (tx_last != greth->tx_next) {
+@@ -695,7 +699,7 @@ static void greth_clean_tx_gbit(struct net_device *dev)
+ 		nr_frags = skb_shinfo(skb)->nr_frags;
+ 
+ 		/* We only clean fully completed SKBs */
+-		bdp_last_frag = tx_bd_base + SKIP_TX(tx_last, nr_frags);
++		bdp_last_frag = greth_get_txbd(greth, SKIP_TX(tx_last, nr_frags));
+ 
+ 		GRETH_REGSAVE(greth->hw.regs->status, GRETH_INT_TE | GRETH_INT_TX);
+ 		mb();
+@@ -709,7 +713,7 @@ static void greth_clean_tx_gbit(struct net_device *dev)
+ 		greth_update_tx_stats(dev, stat);
+ 		dev->stats.tx_bytes += skb->len;
+ 
+-		bdp = tx_bd_base + tx_last;
++		bdp = greth_get_txbd(greth, tx_last);
+ 
+ 		tx_last = NEXT_TX(tx_last);
+ 
+@@ -720,7 +724,7 @@ static void greth_clean_tx_gbit(struct net_device *dev)
+ 
+ 		for (i = 0; i < nr_frags; i++) {
+ 			skb_frag_t *frag = &skb_shinfo(skb)->frags[i];
+-			bdp = tx_bd_base + tx_last;
++			bdp = greth_get_txbd(greth, tx_last);
+ 
+ 			dma_unmap_page(greth->dev,
+ 				       txbd_ops->get_addr(&greth->hw, bdp),
+@@ -746,19 +750,16 @@ static int greth_rx(struct net_device *dev, int limit)
+ {
+ 	struct greth_hw_rxbd_errors errors = {0};
+ 	struct greth_private *greth;
+-	struct greth_bd *rx_bd_base;
+-	struct greth_bd *bdp;
+ 	struct sk_buff *skb;
+-	int pkt_len;
+-	int bad, count;
++	int pkt_len, bad, count;
+ 	u32 status, dma_addr;
+ 	unsigned long flags;
++	void *bdp;
+ 
+ 	greth = netdev_priv(dev);
+-	rx_bd_base = greth->rx_bd_base;
+ 
+ 	for (count = 0; count < limit; ++count) {
+-		bdp = rx_bd_base + greth->rx_cur;
++		bdp = greth_get_rxbd(greth, greth->rx_cur);
+ 		GRETH_REGSAVE(greth->hw.regs->status, GRETH_INT_RE | GRETH_INT_RX);
+ 		mb();
+ 		status = greth->hw.hwif->rxbd_ops.get_status(&greth->hw, bdp);
+@@ -842,20 +843,19 @@ static int greth_rx_gbit(struct net_device *dev, int limit)
+ {
+ 	const struct greth_rxbd_ops *rxbd_ops;
+ 	struct greth_hw_rxbd_errors errors = {0};
+-	struct greth_bd *bdp, *rx_bd_base;
+ 	struct sk_buff *skb, *newskb;
+ 	struct greth_private *greth;
+ 	int pkt_len, bad, count = 0;
+ 	u32 status, dma_addr;
+ 	unsigned long flags;
++	void *bdp;
+ 
+ 	greth = netdev_priv(dev);
+-	rx_bd_base = greth->rx_bd_base;
+ 	rxbd_ops = &greth->hw.hwif->rxbd_ops;
+ 
+ 	for (count = 0; count < limit; ++count) {
+ 
+-		bdp = rx_bd_base + greth->rx_cur;
++		bdp = greth_get_rxbd(greth, greth->rx_cur);
+ 		skb = greth->rx_skbuff[greth->rx_cur];
+ 		GRETH_REGSAVE(greth->hw.regs->status, GRETH_INT_RE | GRETH_INT_RX);
+ 		mb();
+-- 
+2.47.3
+

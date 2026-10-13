@@ -1,0 +1,48 @@
+From 4a0aa4087bda2d1da47c89eafda2f0e4421df0f5 Mon Sep 17 00:00:00 2001
+From: Kristoffer Modig <kristoffer.modig@gaisler.com>
+Date: Fri, 2 Oct 2026 12:40:23 +0000
+Subject: [PATCH] gdb: Also rename tcflag_t around the <asm/termbits.h> include
+
+ser-unix.c includes both <asm/termbits.h> and <termios.h>, and already
+renames struct termios to asmtermios over the first to avoid a clash. On
+SPARC the two headers also disagree on tcflag_t: arch/sparc/include/uapi
+uses unsigned long for 32-bit SPARC, while glibc always uses unsigned int.
+
+  bits/termios.h:25:25: error: conflicting declaration
+      'typedef unsigned int tcflag_t'
+  asm/termbits.h:10:25: note: previous declaration as
+      'typedef long unsigned int tcflag_t'
+
+Both are 32 bits wide in their respective ABIs, so this is a type-checking
+problem only. Extend the existing workaround to rename tcflag_t as well.
+ser-unix.c does not refer to tcflag_t itself; it only assigns to the
+c_?flag members of struct termios2, which works regardless of the name.
+
+Upstream-Status: Pending
+---
+ gdb/ser-unix.c | 7 ++++++-
+ 1 file changed, 6 insertions(+), 1 deletion(-)
+
+diff --git a/gdb/ser-unix.c b/gdb/ser-unix.c
+index 5ec664d..e58b5ae 100644
+--- a/gdb/ser-unix.c
++++ b/gdb/ser-unix.c
+@@ -41,9 +41,14 @@
+ 
+ #if HAVE_ASM_TERMIOS_H
+ /* Workaround to resolve conflicting declarations of termios
+-   in <asm/termbits.h> and <termios.h>.  */
++   in <asm/termbits.h> and <termios.h>.  On SPARC the two headers also
++   disagree on tcflag_t: the kernel uses unsigned long for 32-bit SPARC
++   while glibc always uses unsigned int.  Both are 32 bits wide, so this
++   only matters to the type checker; rename it over the include as well.  */
+ #  define termios asmtermios
++#  define tcflag_t asmtcflag_t
+ #  include <asm/termbits.h>
++#  undef tcflag_t
+ #  undef termios
+ #endif
+ 
+-- 
+2.47.3
+

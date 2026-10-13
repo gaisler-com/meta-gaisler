@@ -1,0 +1,41 @@
+From af27b8a67d87f45ea99a18660be2b08da16172e0 Mon Sep 17 00:00:00 2001
+From: Ludwig Rydberg <ludwig.rydberg@gaisler.com>
+Date: Thu, 5 Dec 2024 13:37:34 +0100
+Subject: [PATCH 113/204] serial: apbuart: Remove spin_lock_init() on
+ uart_port's internal lock
+
+There is no need to directly initialize the spinlock_t in struct
+uart_port. The structure is later passed to uart_add_one_port() which
+initialize the complete struct including the lock member.
+
+But the initialization is skipped if the port is used as console so make
+sure to initialize it when the console is setup.
+
+Based on
+https://lore.kernel.org/all/20240301215246.891055-17-bigeasy@linutronix.de/
+
+Signed-off-by: Ludwig Rydberg <ludwig.rydberg@gaisler.com>
+---
+ drivers/tty/serial/apbuart.c | 3 +--
+ 1 file changed, 1 insertion(+), 2 deletions(-)
+
+diff --git a/drivers/tty/serial/apbuart.c b/drivers/tty/serial/apbuart.c
+index bc179a30d15a..5ccde5f7c3df 100644
+--- a/drivers/tty/serial/apbuart.c
++++ b/drivers/tty/serial/apbuart.c
+@@ -505,11 +505,10 @@ static int __init apbuart_console_setup(struct console *co, char *options)
+ 		return ret;
+ 	}
+ 
++	spin_lock_init(&port->lock);
+ 	uart_port_set_cons(port, co);
+ 	grlib_apbuart_console.clk = clk;
+ 
+-	spin_lock_init(&port->lock);
+-
+ 	if (options)
+ 		uart_parse_options(options, &baud, &parity, &bits, &flow);
+ 	else
+-- 
+2.47.3
+

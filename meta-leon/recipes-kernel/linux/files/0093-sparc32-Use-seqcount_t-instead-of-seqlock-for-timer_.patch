@@ -1,0 +1,60 @@
+From a525639b0bd5dd645cef7b40fa31118a80642e51 Mon Sep 17 00:00:00 2001
+From: Ludwig Rydberg <ludwig.rydberg@gaisler.com>
+Date: Mon, 14 Apr 2025 22:19:10 +0200
+Subject: [PATCH 093/204] sparc32: Use seqcount_t instead of seqlock for
+ timer_cs
+
+Replace seqlock with seqcount_t for timer_cs counter updates,
+as there are no lock-protected readers. This simplifies the code and
+avoids unnecessary locking overhead.
+
+Co-developed-by: Merlin Kooshmanian <mkoosh.dev@gmail.com>
+Signed-off-by: Ludwig Rydberg <ludwig.rydberg@gaisler.com>
+---
+ arch/sparc/kernel/time_32.c | 11 ++++++-----
+ 1 file changed, 6 insertions(+), 5 deletions(-)
+
+diff --git a/arch/sparc/kernel/time_32.c b/arch/sparc/kernel/time_32.c
+index 3a560dcad908..54d94435f229 100644
+--- a/arch/sparc/kernel/time_32.c
++++ b/arch/sparc/kernel/time_32.c
+@@ -51,7 +51,8 @@
+ #include "kernel.h"
+ #include "irq.h"
+ 
+-static __cacheline_aligned_in_smp DEFINE_SEQLOCK(timer_cs_lock);
++static __cacheline_aligned_in_smp seqcount_t timer_cs_seqcount =
++						SEQCNT_ZERO(timer_cs_seqcount);
+ static __volatile__ u64 timer_cs_internal_counter = 0;
+ static char timer_cs_enabled = 0;
+ 
+@@ -88,10 +89,10 @@ volatile u32 __iomem *master_l10_counter;
+ irqreturn_t notrace timer_interrupt(int dummy, void *dev_id)
+ {
+ 	if (timer_cs_enabled) {
+-		write_seqlock(&timer_cs_lock);
++		write_seqcount_begin(&timer_cs_seqcount);
+ 		timer_cs_internal_counter++;
+ 		sparc_config.clear_clock_irq();
+-		write_sequnlock(&timer_cs_lock);
++		write_seqcount_end(&timer_cs_seqcount);
+ 	} else {
+ 		sparc_config.clear_clock_irq();
+ 	}
+@@ -155,11 +156,11 @@ static u64 timer_cs_read(struct clocksource *cs)
+ 	u64 cycles;
+ 
+ 	do {
+-		seq = read_seqbegin(&timer_cs_lock);
++		seq = read_seqcount_begin(&timer_cs_seqcount);
+ 
+ 		cycles = timer_cs_internal_counter;
+ 		offset = sparc_config.get_cycles_offset();
+-	} while (read_seqretry(&timer_cs_lock, seq));
++	} while (read_seqcount_retry(&timer_cs_seqcount, seq));
+ 
+ 	/* Count absolute cycles */
+ 	cycles *= sparc_config.cs_period;
+-- 
+2.47.3
+

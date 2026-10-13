@@ -1,0 +1,62 @@
+From cfad648e3e626d845d1ae44b473647e9848fcef8 Mon Sep 17 00:00:00 2001
+From: Ludwig Rydberg <ludwig.rydberg@gaisler.com>
+Date: Mon, 3 Feb 2025 08:34:14 +0100
+Subject: [PATCH 108/204] sparc32: Make restore_current atomic
+
+Make restore_current atomic by disabling traps while restoring_current
+after PROM operations. The restore_current operation must be done atomically
+otherwise g6 (current task pointer) might point to bogus if an NMI occurs before
+the operation is complete.
+
+Here is an instruction trace that captured the error:
+
+798242437  f0014294  mov  %asr17, %o0              [02000587]  restore_current
+798242438  f0014298  srl  %o0, 0x1c, %o0           [00000000]  -
+798242439  f001429c  sll  %o0, 0x2, %o0            [00000000]  -
+798242440  f00142a0  sethi  %hi(0xf0a51800), %g6   [f0a51800]  -
+798242441  f00142a4  or  %g6, 0x3fc, %g6           [f0a51bfc]  -
+798242442  f00142a8  ld  [%o0 + %g6], %g6          [  TRAP  ]  -
+798242485  f00041f0  mov  %psr, %l0                [f3401fc5]  t_nmi+0x0
+798242486  f00041f4  ba  0xf001376c                [00000000]  -
+798242487  f00041f8  mov  %wim, %l3                [00000002]  -
+798242492  f001376c  sethi  %hi(0xf0015000), %l5   [f0015000]  linux_trap_ipi15_leon
+
+The trap occurs when g6 is about to get the content of memory address 0xf0a51bfc.
+But now instead g6 is assigned the address to current_set.
+
+Later on the system fails with an exception when it tries to read a per_cpu
+memory address as task->cpu don't contain a cpu_id but a memory address:
+
+798242953  f0527768  ld  [%g6 + 0xc], %g1          [f208e000]  ct_nmi_enter+0x4
+798242956  f052776c  sll  %g1, 0x2, %g1            [c8238000]  ct_nmi_enter+0x8
+798242980  f0527770  sethi  %hi(0xf061c400), %i3   [f061c400]  ct_nmi_enter+0xc
+798242981  f0527774  or  %i3, 0x378, %i3           [f061c778]  ct_nmi_enter+0x10
+798243155  f0527778  ld  [%i3 + %g1], %g2          [  TRAP  ]  ct_nmi_enter+0x14
+798243472  f0004090  mov  %psr, %l0                [  TRAP  ]  t_dflt+0
+
+Signed-off-by: Ludwig Rydberg <ludwig.rydberg@gaisler.com>
+---
+ arch/sparc/kernel/entry.S | 6 ++++++
+ 1 file changed, 6 insertions(+)
+
+diff --git a/arch/sparc/kernel/entry.S b/arch/sparc/kernel/entry.S
+index 7df5b0d6544f..41833d4c1ddc 100644
+--- a/arch/sparc/kernel/entry.S
++++ b/arch/sparc/kernel/entry.S
+@@ -1293,7 +1293,13 @@ kuw_patch1:
+ 	.align	4
+ 	.globl	restore_current
+ restore_current:
++	rd	%psr, %g1
++	andn	%g1, PSR_ET, %g1
++	wr	%g1, 0x0, %psr
++	WRITE_PAUSE
+ 	LOAD_CURRENT(g6, o0)
++	wr	%g1, PSR_ET, %psr
++	WRITE_PAUSE
+ 	retl
+ 	 nop
+ 
+-- 
+2.47.3
+

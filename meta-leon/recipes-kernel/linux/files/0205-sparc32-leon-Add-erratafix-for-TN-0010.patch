@@ -1,0 +1,171 @@
+From 272f8659191c96598bdf3eb965d825461cd45dd2 Mon Sep 17 00:00:00 2001
+From: Andreas Larsson <andreas@gaisler.com>
+Date: Fri, 28 Aug 2020 09:44:36 +0200
+Subject: [PATCH 205/207] sparc32,leon: Add erratafix for TN-0010
+
+This fix relies upon a gcc version that sets the define
+__FIX_LEON3FT_TN0010 based on -mfix-ut700.
+
+Signed-off-by: Andreas Larsson <andreas@gaisler.com>
+(cherry picked from commit b34310b3ca61a993e3d28c5966f713a838951daa)
+---
+ arch/sparc/include/asm/asmmacro.h    | 8 ++++++++
+ arch/sparc/include/asm/cmpxchg_32.h  | 8 ++++++--
+ arch/sparc/include/asm/pgtable_32.h  | 3 ++-
+ arch/sparc/include/asm/sbi.h         | 3 ++-
+ arch/sparc/include/asm/spinlock_32.h | 7 +++++--
+ arch/sparc/kernel/leon_smp.c         | 3 ++-
+ arch/sparc/kernel/sun4d_smp.c        | 3 ++-
+ arch/sparc/kernel/sun4m_smp.c        | 3 ++-
+ 8 files changed, 29 insertions(+), 9 deletions(-)
+
+diff --git a/arch/sparc/include/asm/asmmacro.h b/arch/sparc/include/asm/asmmacro.h
+index c677a6621a9a..6737439302ec 100644
+--- a/arch/sparc/include/asm/asmmacro.h
++++ b/arch/sparc/include/asm/asmmacro.h
+@@ -78,4 +78,12 @@
+ 
+ #endif
+ 
++#ifdef __FIX_LEON3FT_TN0010
++#define TN0010_NOP nop;
++#define TN0010_INLINE_NOP "nop\n\t"
++#else
++#define TN0010_NOP
++#define TN0010_INLINE_NOP ""
++#endif
++
+ #endif /* !(_SPARC_ASMMACRO_H) */
+diff --git a/arch/sparc/include/asm/cmpxchg_32.h b/arch/sparc/include/asm/cmpxchg_32.h
+index ebdb63e5a632..c126150cfbc5 100644
+--- a/arch/sparc/include/asm/cmpxchg_32.h
++++ b/arch/sparc/include/asm/cmpxchg_32.h
+@@ -14,9 +14,12 @@
+ 
+ #ifdef CONFIG_SPARC_LEON_CAS
+ 
++#include <asm/asmmacro.h>
++
+ static inline unsigned long xchg_u32(__volatile__ unsigned long *m, unsigned long val)
+ {
+-	__asm__ __volatile__("swap [%2], %0"
++	__asm__ __volatile__(TN0010_INLINE_NOP
++			     "swap [%2], %0"
+ 			     : "=&r" (val)
+ 			     : "0" (val), "r" (m)
+ 			     : "memory");
+@@ -62,7 +65,8 @@ void __cmpxchg_called_with_bad_pointer(void);
+ #ifdef CONFIG_SPARC_LEON_CAS
+ static inline u32 __cmpxchg_u32(volatile int *m, u32 old, u32 new)
+ {
+-	__asm__ __volatile__("casa [%2] 0xb, %3, %0"
++	__asm__ __volatile__(TN0010_INLINE_NOP
++			     "casa [%2] 0xb, %3, %0"
+ 			     : "=&r" (new)
+ 			     : "0" (new), "r" (m), "r" (old)
+ 			     : "memory");
+diff --git a/arch/sparc/include/asm/pgtable_32.h b/arch/sparc/include/asm/pgtable_32.h
+index f5181219c0d4..d86967ddf14a 100644
+--- a/arch/sparc/include/asm/pgtable_32.h
++++ b/arch/sparc/include/asm/pgtable_32.h
+@@ -90,7 +90,8 @@ extern unsigned long empty_zero_page[PAGE_SIZE / sizeof(unsigned long)];
+  */
+ static inline unsigned long srmmu_swap(unsigned long *addr, unsigned long value)
+ {
+-	__asm__ __volatile__("swap [%2], %0" :
++	__asm__ __volatile__(TN0010_INLINE_NOP
++			     "swap [%2], %0" :
+ 			"=&r" (value) : "0" (value), "r" (addr) : "memory");
+ 	return value;
+ }
+diff --git a/arch/sparc/include/asm/sbi.h b/arch/sparc/include/asm/sbi.h
+index 4d6026c1e446..167665e69647 100644
+--- a/arch/sparc/include/asm/sbi.h
++++ b/arch/sparc/include/asm/sbi.h
+@@ -68,7 +68,8 @@ struct sbi_regs {
+ 
+ static inline int acquire_sbi(int devid, int mask)
+ {
+-	__asm__ __volatile__ ("swapa [%2] %3, %0" :
++	__asm__ __volatile__ (TN0010_INLINE_NOP
++			      "swapa [%2] %3, %0" :
+ 			      "=r" (mask) :
+ 			      "0" (mask),
+ 			      "r" (ECSR_DEV_BASE(devid) | SBI_INTR_STATE),
+diff --git a/arch/sparc/include/asm/spinlock_32.h b/arch/sparc/include/asm/spinlock_32.h
+index bc5aa6f61676..f401c5ce15d9 100644
+--- a/arch/sparc/include/asm/spinlock_32.h
++++ b/arch/sparc/include/asm/spinlock_32.h
+@@ -18,6 +18,7 @@
+ static inline void arch_spin_lock(arch_spinlock_t *lock)
+ {
+ 	__asm__ __volatile__(
++	TN0010_INLINE_NOP
+ 	"\n1:\n\t"
+ 	"ldstub	[%0], %%g2\n\t"
+ 	"orcc	%%g2, 0x0, %%g0\n\t"
+@@ -38,7 +39,8 @@ static inline void arch_spin_lock(arch_spinlock_t *lock)
+ static inline int arch_spin_trylock(arch_spinlock_t *lock)
+ {
+ 	unsigned int result;
+-	__asm__ __volatile__("ldstub [%1], %0"
++	__asm__ __volatile__(TN0010_INLINE_NOP
++			     "ldstub [%1], %0"
+ 			     : "=r" (result)
+ 			     : "r" (lock)
+ 			     : "memory");
+@@ -143,7 +145,8 @@ static inline int arch_write_trylock(arch_rwlock_t *rw)
+ {
+ 	unsigned int val;
+ 
+-	__asm__ __volatile__("ldstub [%1 + 3], %0"
++	__asm__ __volatile__(TN0010_INLINE_NOP
++			     "ldstub [%1 + 3], %0"
+ 			     : "=r" (val)
+ 			     : "r" (&rw->lock)
+ 			     : "memory");
+diff --git a/arch/sparc/kernel/leon_smp.c b/arch/sparc/kernel/leon_smp.c
+index 6ebce731bcfe..9c213584d873 100644
+--- a/arch/sparc/kernel/leon_smp.c
++++ b/arch/sparc/kernel/leon_smp.c
+@@ -63,7 +63,8 @@ int leon_ipi_irq = LEON3_IRQ_IPI_DEFAULT;
+ static inline unsigned long do_swap(volatile unsigned long *ptr,
+ 				    unsigned long val)
+ {
+-	__asm__ __volatile__("swapa [%2] %3, %0\n\t" : "=&r"(val)
++	__asm__ __volatile__(TN0010_INLINE_NOP
++			     "swapa [%2] %3, %0\n\t" : "=&r"(val)
+ 			     : "0"(val), "r"(ptr), "i"(ASI_LEON_DCACHE_MISS)
+ 			     : "memory");
+ 	return val;
+diff --git a/arch/sparc/kernel/sun4d_smp.c b/arch/sparc/kernel/sun4d_smp.c
+index e29a92c3df69..e2883df30e3f 100644
+--- a/arch/sparc/kernel/sun4d_smp.c
++++ b/arch/sparc/kernel/sun4d_smp.c
+@@ -32,7 +32,8 @@ static int smp_highest_cpu;
+ 
+ static inline unsigned long sun4d_swap(volatile unsigned long *ptr, unsigned long val)
+ {
+-	__asm__ __volatile__("swap [%1], %0\n\t" :
++	__asm__ __volatile__(TN0010_INLINE_NOP
++			     "swap [%1], %0\n\t" :
+ 			     "=&r" (val), "=&r" (ptr) :
+ 			     "0" (val), "1" (ptr));
+ 	return val;
+diff --git a/arch/sparc/kernel/sun4m_smp.c b/arch/sparc/kernel/sun4m_smp.c
+index 2fcafdd90fee..c5ed22c9f7ff 100644
+--- a/arch/sparc/kernel/sun4m_smp.c
++++ b/arch/sparc/kernel/sun4m_smp.c
+@@ -29,7 +29,8 @@
+ static inline unsigned long
+ swap_ulong(volatile unsigned long *ptr, unsigned long val)
+ {
+-	__asm__ __volatile__("swap [%1], %0\n\t" :
++	__asm__ __volatile__(TN0010_INLINE_NOP
++			     "swap [%1], %0\n\t" :
+ 			     "=&r" (val), "=&r" (ptr) :
+ 			     "0" (val), "1" (ptr));
+ 	return val;
+-- 
+2.47.3
+

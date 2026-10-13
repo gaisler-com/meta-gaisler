@@ -1,0 +1,332 @@
+From a47f68a11a38b40d3df6823ed2133fe0dcbdb139 Mon Sep 17 00:00:00 2001
+From: Ludwig Rydberg <ludwig.rydberg@gaisler.com>
+Date: Wed, 22 Jan 2025 19:41:21 +0100
+Subject: [PATCH 101/204] sparc32: prom: Convert prom_lock to raw_spin_lock
+
+The prom_lock make changes to current_set after many of the prom
+operations and this must be done atomically without interrupts enabled
+as it otherwise could lead to an invalid thread_info->task pointer.
+
+Also this produced a lockdep splat as a raw_spin_lock was acquired by prom_write
+and it implicitly acquired a sleeping spin_lock in prom_console_write_buf.
+
+=============================
+[ BUG: Invalid wait context ]
+6.13.0 #14 Tainted:
+-----------------------------
+swapper/0/0 is trying to lock:
+f08c911c (prom_lock){+.+.}-{3:3}, at: prom_console_write_buf+0x24/0xdc
+other info that might help us debug this:
+context-{5:5}
+4 locks held by swapper/0/0:
+ #0: f0846680 (console_mutex){+.+.}-{4:4}, at: register_console+0x20/0x678
+ #1: f084640c (console_lock){+.+.}-{0:0}, at: register_console+0x474/0x678
+ #2: f0846428 (console_srcu){....}-{0:0}, at: console_flush_all+0x54/0x70c
+ #3: f08c9140 (console_write_lock){....}-{2:2}, at: prom_write+0x8/0xb8
+stack backtrace:
+CPU: 0 UID: 0 PID: 0 Comm: swapper/0 Tainted: G        W          6.13.0 #14
+Tainted: [W]=WARN
+[f00a4ac4 :
+__lock_acquire+0xa28/0x30c8 ]
+[f00a7e08 :
+lock_acquire+0x138/0x3e8 ]
+[f068cd78 :
+rt_spin_lock+0x1c/0x188 ]
+[f06799b4 :
+prom_console_write_buf+0x24/0xdc ]
+[f0678ef0 :
+prom_write+0xa8/0xb8 ]
+[f00b09e0 :
+console_flush_all+0x2ec/0x70c ]
+[f00b2720 :
+register_console+0x484/0x678 ]
+[f08fa28c :
+apbuart_console_init+0x18/0x30 ]
+[f08e6cac :
+console_init+0x1b4/0x288 ]
+[f08da3a8 :
+start_kernel+0x6c8/0x82c ]
+[f08dd3c8 :
+sparc32_start_kernel+0x140/0x14c ]
+[f08d9478 :
+continue_boot+0x32c/0x33c ]
+[00000000 :
+0x0 ]
+
+Signed-off-by: Ludwig Rydberg <ludwig.rydberg@gaisler.com>
+---
+ arch/sparc/include/asm/oplib_32.h |  2 +-
+ arch/sparc/kernel/prom_32.c       |  8 ++++----
+ arch/sparc/prom/console_32.c      |  6 +++---
+ arch/sparc/prom/misc_32.c         | 18 ++++++++--------
+ arch/sparc/prom/mp.c              |  4 ++--
+ arch/sparc/prom/tree_32.c         | 34 +++++++++++++++----------------
+ 6 files changed, 36 insertions(+), 36 deletions(-)
+
+diff --git a/arch/sparc/include/asm/oplib_32.h b/arch/sparc/include/asm/oplib_32.h
+index d1cf3a27a40d..40129a8e7060 100644
+--- a/arch/sparc/include/asm/oplib_32.h
++++ b/arch/sparc/include/asm/oplib_32.h
+@@ -179,6 +179,6 @@ int cpu_find_by_instance(int instance, phandle *prom_node, int *mid);
+ int cpu_find_by_mid(int mid, phandle *prom_node);
+ int cpu_get_hwmid(phandle prom_node);
+ 
+-extern spinlock_t prom_lock;
++extern raw_spinlock_t prom_lock;
+ 
+ #endif /* !(__SPARC_OPLIB_H) */
+diff --git a/arch/sparc/kernel/prom_32.c b/arch/sparc/kernel/prom_32.c
+index 3df960c137f7..d81c59f018b5 100644
+--- a/arch/sparc/kernel/prom_32.c
++++ b/arch/sparc/kernel/prom_32.c
+@@ -4,9 +4,9 @@
+  *
+  * Paul Mackerras	August 1996.
+  * Copyright (C) 1996-2005 Paul Mackerras.
+- * 
++ *
+  *  Adapted for 64bit PowerPC by Dave Engebretsen and Peter Bergner.
+- *    {engebret|bergner}@us.ibm.com 
++ *    {engebret|bergner}@us.ibm.com
+  *
+  *  Adapted for sparc32 by David S. Miller davem@davemloft.net
+  */
+@@ -259,10 +259,10 @@ void __init of_console_init(void)
+ 	case PROM_V3:
+ 		fd = *romvec->pv_v2bootargs.fd_stdout;
+ 
+-		spin_lock_irqsave(&prom_lock, flags);
++		raw_spin_lock_irqsave(&prom_lock, flags);
+ 		node = (*romvec->pv_v2devops.v2_inst2pkg)(fd);
+ 		restore_current();
+-		spin_unlock_irqrestore(&prom_lock, flags);
++		raw_spin_unlock_irqrestore(&prom_lock, flags);
+ 
+ 		if (!node) {
+ 			prom_printf("Cannot resolve stdout node from "
+diff --git a/arch/sparc/prom/console_32.c b/arch/sparc/prom/console_32.c
+index 6404e5bbb7e6..4e7200e85752 100644
+--- a/arch/sparc/prom/console_32.c
++++ b/arch/sparc/prom/console_32.c
+@@ -24,7 +24,7 @@ static int prom_nbputchar(const char *buf)
+ 	unsigned long flags;
+ 	int i = -1;
+ 
+-	spin_lock_irqsave(&prom_lock, flags);
++	raw_spin_lock_irqsave(&prom_lock, flags);
+ 	switch(prom_vers) {
+ 	case PROM_V0:
+ 		if ((*(romvec->pv_nbputchar))(*buf))
+@@ -40,8 +40,8 @@ static int prom_nbputchar(const char *buf)
+ 		break;
+ 	}
+ 	restore_current();
+-	spin_unlock_irqrestore(&prom_lock, flags);
+-	return i; /* Ugh, we could spin forever on unsupported proms ;( */
++	raw_spin_unlock_irqrestore(&prom_lock, flags);
++	return i; /* Ugh, we could raw_spin forever on unsupported proms ;( */
+ }
+ 
+ void prom_console_write_buf(const char *buf, int len)
+diff --git a/arch/sparc/prom/misc_32.c b/arch/sparc/prom/misc_32.c
+index 625750924860..9c1a3d79cbd0 100644
+--- a/arch/sparc/prom/misc_32.c
++++ b/arch/sparc/prom/misc_32.c
+@@ -17,18 +17,18 @@
+ 
+ extern void restore_current(void);
+ 
+-DEFINE_SPINLOCK(prom_lock);
++DEFINE_RAW_SPINLOCK(prom_lock);
+ 
+ /* Reset and reboot the machine with the command 'bcommand'. */
+ void
+ prom_reboot(char *bcommand)
+ {
+ 	unsigned long flags;
+-	spin_lock_irqsave(&prom_lock, flags);
++	raw_spin_lock_irqsave(&prom_lock, flags);
+ 	(*(romvec->pv_reboot))(bcommand);
+ 	/* Never get here. */
+ 	restore_current();
+-	spin_unlock_irqrestore(&prom_lock, flags);
++	raw_spin_unlock_irqrestore(&prom_lock, flags);
+ }
+ 
+ /* Forth evaluate the expression contained in 'fstring'. */
+@@ -38,13 +38,13 @@ prom_feval(char *fstring)
+ 	unsigned long flags;
+ 	if(!fstring || fstring[0] == 0)
+ 		return;
+-	spin_lock_irqsave(&prom_lock, flags);
++	raw_spin_lock_irqsave(&prom_lock, flags);
+ 	if(prom_vers == PROM_V0)
+ 		(*(romvec->pv_fortheval.v0_eval))(strlen(fstring), fstring);
+ 	else
+ 		(*(romvec->pv_fortheval.v2_eval))(fstring);
+ 	restore_current();
+-	spin_unlock_irqrestore(&prom_lock, flags);
++	raw_spin_unlock_irqrestore(&prom_lock, flags);
+ }
+ EXPORT_SYMBOL(prom_feval);
+ 
+@@ -56,10 +56,10 @@ prom_cmdline(void)
+ {
+ 	unsigned long flags;
+ 
+-	spin_lock_irqsave(&prom_lock, flags);
++	raw_spin_lock_irqsave(&prom_lock, flags);
+ 	(*(romvec->pv_abort))();
+ 	restore_current();
+-	spin_unlock_irqrestore(&prom_lock, flags);
++	raw_spin_unlock_irqrestore(&prom_lock, flags);
+ 	set_auxio(AUXIO_LED, 0);
+ }
+ 
+@@ -71,11 +71,11 @@ prom_halt(void)
+ {
+ 	unsigned long flags;
+ again:
+-	spin_lock_irqsave(&prom_lock, flags);
++	raw_spin_lock_irqsave(&prom_lock, flags);
+ 	(*(romvec->pv_halt))();
+ 	/* Never get here. */
+ 	restore_current();
+-	spin_unlock_irqrestore(&prom_lock, flags);
++	raw_spin_unlock_irqrestore(&prom_lock, flags);
+ 	goto again; /* PROM is out to get me -DaveM */
+ }
+ 
+diff --git a/arch/sparc/prom/mp.c b/arch/sparc/prom/mp.c
+index 67cf0e957e38..f5041247e26e 100644
+--- a/arch/sparc/prom/mp.c
++++ b/arch/sparc/prom/mp.c
+@@ -26,7 +26,7 @@ prom_startcpu(int cpunode, struct linux_prom_registers *ctable_reg, int ctx, cha
+ 	int ret;
+ 	unsigned long flags;
+ 
+-	spin_lock_irqsave(&prom_lock, flags);
++	raw_spin_lock_irqsave(&prom_lock, flags);
+ 	switch(prom_vers) {
+ 	case PROM_V0:
+ 	case PROM_V2:
+@@ -38,7 +38,7 @@ prom_startcpu(int cpunode, struct linux_prom_registers *ctable_reg, int ctx, cha
+ 		break;
+ 	}
+ 	restore_current();
+-	spin_unlock_irqrestore(&prom_lock, flags);
++	raw_spin_unlock_irqrestore(&prom_lock, flags);
+ 
+ 	return ret;
+ }
+diff --git a/arch/sparc/prom/tree_32.c b/arch/sparc/prom/tree_32.c
+index 0fed89375b74..b53f1d8a76f2 100644
+--- a/arch/sparc/prom/tree_32.c
++++ b/arch/sparc/prom/tree_32.c
+@@ -26,10 +26,10 @@ static phandle __prom_getchild(phandle node)
+ 	unsigned long flags;
+ 	phandle cnode;
+ 
+-	spin_lock_irqsave(&prom_lock, flags);
++	raw_spin_lock_irqsave(&prom_lock, flags);
+ 	cnode = prom_nodeops->no_child(node);
+ 	restore_current();
+-	spin_unlock_irqrestore(&prom_lock, flags);
++	raw_spin_unlock_irqrestore(&prom_lock, flags);
+ 
+ 	return cnode;
+ }
+@@ -58,10 +58,10 @@ static phandle __prom_getsibling(phandle node)
+ 	unsigned long flags;
+ 	phandle cnode;
+ 
+-	spin_lock_irqsave(&prom_lock, flags);
++	raw_spin_lock_irqsave(&prom_lock, flags);
+ 	cnode = prom_nodeops->no_nextnode(node);
+ 	restore_current();
+-	spin_unlock_irqrestore(&prom_lock, flags);
++	raw_spin_unlock_irqrestore(&prom_lock, flags);
+ 
+ 	return cnode;
+ }
+@@ -94,11 +94,11 @@ int prom_getproplen(phandle node, const char *prop)
+ 
+ 	if((!node) || (!prop))
+ 		return -1;
+-		
+-	spin_lock_irqsave(&prom_lock, flags);
++
++	raw_spin_lock_irqsave(&prom_lock, flags);
+ 	ret = prom_nodeops->no_proplen(node, prop);
+ 	restore_current();
+-	spin_unlock_irqrestore(&prom_lock, flags);
++	raw_spin_unlock_irqrestore(&prom_lock, flags);
+ 	return ret;
+ }
+ EXPORT_SYMBOL(prom_getproplen);
+@@ -116,10 +116,10 @@ int prom_getproperty(phandle node, const char *prop, char *buffer, int bufsize)
+ 	if((plen > bufsize) || (plen == 0) || (plen == -1))
+ 		return -1;
+ 	/* Ok, things seem all right. */
+-	spin_lock_irqsave(&prom_lock, flags);
++	raw_spin_lock_irqsave(&prom_lock, flags);
+ 	ret = prom_nodeops->no_getprop(node, prop, buffer);
+ 	restore_current();
+-	spin_unlock_irqrestore(&prom_lock, flags);
++	raw_spin_unlock_irqrestore(&prom_lock, flags);
+ 	return ret;
+ }
+ EXPORT_SYMBOL(prom_getproperty);
+@@ -206,10 +206,10 @@ static char *__prom_nextprop(phandle node, char * oprop)
+ 	unsigned long flags;
+ 	char *prop;
+ 
+-	spin_lock_irqsave(&prom_lock, flags);
++	raw_spin_lock_irqsave(&prom_lock, flags);
+ 	prop = prom_nodeops->no_nextprop(node, oprop);
+ 	restore_current();
+-	spin_unlock_irqrestore(&prom_lock, flags);
++	raw_spin_unlock_irqrestore(&prom_lock, flags);
+ 
+ 	return prop;
+ }
+@@ -242,7 +242,7 @@ phandle prom_finddevice(char *name)
+ 		for (d = nbuf; *s != 0 && *s != '@' && *s != '/';)
+ 			*d++ = *s++;
+ 		*d = 0;
+-		
++
+ 		node = prom_searchsiblings(node, nbuf);
+ 		if (!node)
+ 			return 0;
+@@ -287,10 +287,10 @@ int prom_setprop(phandle node, const char *pname, char *value, int size)
+ 		return 0;
+ 	if ((pname == NULL) || (value == NULL))
+ 		return 0;
+-	spin_lock_irqsave(&prom_lock, flags);
++	raw_spin_lock_irqsave(&prom_lock, flags);
+ 	ret = prom_nodeops->no_setprop(node, pname, value, size);
+ 	restore_current();
+-	spin_unlock_irqrestore(&prom_lock, flags);
++	raw_spin_unlock_irqrestore(&prom_lock, flags);
+ 	return ret;
+ }
+ EXPORT_SYMBOL(prom_setprop);
+@@ -299,11 +299,11 @@ phandle prom_inst2pkg(int inst)
+ {
+ 	phandle node;
+ 	unsigned long flags;
+-	
+-	spin_lock_irqsave(&prom_lock, flags);
++
++	raw_spin_lock_irqsave(&prom_lock, flags);
+ 	node = (*romvec->pv_v2devops.v2_inst2pkg)(inst);
+ 	restore_current();
+-	spin_unlock_irqrestore(&prom_lock, flags);
++	raw_spin_unlock_irqrestore(&prom_lock, flags);
+ 	if ((s32)node == -1)
+ 		return 0;
+ 	return node;
+-- 
+2.47.3
+

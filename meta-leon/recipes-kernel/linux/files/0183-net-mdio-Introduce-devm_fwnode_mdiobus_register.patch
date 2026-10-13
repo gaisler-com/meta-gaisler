@@ -1,0 +1,92 @@
+From 29f376aa0ad73f025ac66350d57b51482e56c325 Mon Sep 17 00:00:00 2001
+From: Ludwig Rydberg <ludwig.rydberg@gaisler.com>
+Date: Tue, 4 Mar 2025 14:24:56 +0100
+Subject: [PATCH 183/204] net: mdio: Introduce devm_fwnode_mdiobus_register()
+
+Implement a managed variant of fwnode_mdiobus_register().
+
+Signed-off-by: Ludwig Rydberg <ludwig.rydberg@gaisler.com>
+---
+ drivers/net/phy/mdio_devres.c | 37 +++++++++++++++++++++++++++++++++++
+ include/linux/fwnode_mdio.h   | 11 +++++++++++
+ 2 files changed, 48 insertions(+)
+
+diff --git a/drivers/net/phy/mdio_devres.c b/drivers/net/phy/mdio_devres.c
+index 7fd3377dbd79..4d74b1ded19f 100644
+--- a/drivers/net/phy/mdio_devres.c
++++ b/drivers/net/phy/mdio_devres.c
+@@ -2,6 +2,7 @@
+ 
+ #include <linux/device.h>
+ #include <linux/of_mdio.h>
++#include <linux/fwnode_mdio.h>
+ #include <linux/phy.h>
+ #include <linux/stddef.h>
+ 
+@@ -131,5 +132,41 @@ int __devm_of_mdiobus_register(struct device *dev, struct mii_bus *mdio,
+ EXPORT_SYMBOL(__devm_of_mdiobus_register);
+ #endif /* CONFIG_OF_MDIO */
+ 
++#if IS_ENABLED(CONFIG_FWNODE_MDIO)
++/**
++ * __devm_fwnode_mdiobus_register - Resource managed variant of fwnode_mdiobus_register()
++ * @dev:	Device to register mii_bus for
++ * @mdio:	MII bus structure to register
++ * @fwnode:	Firmware node to parse
++ * @owner:	Owning module
++ */
++int __devm_fwnode_mdiobus_register(struct device *dev, struct mii_bus *mdio,
++				   struct fwnode_handle *fwnode,
++				   struct module *owner)
++{
++	struct mdiobus_devres *dr;
++	int ret;
++
++	if (WARN_ON(!devres_find(dev, devm_mdiobus_free,
++				 mdiobus_devres_match, mdio)))
++		return -EINVAL;
++
++	dr = devres_alloc(devm_mdiobus_unregister, sizeof(*dr), GFP_KERNEL);
++	if (!dr)
++		return -ENOMEM;
++
++	ret = __fwnode_mdiobus_register(mdio, fwnode, owner);
++	if (ret) {
++		devres_free(dr);
++		return ret;
++	}
++
++	dr->mii = mdio;
++	devres_add(dev, dr);
++	return 0;
++}
++EXPORT_SYMBOL(__devm_fwnode_mdiobus_register);
++#endif /* CONFIG_OF_MDIO */
++
+ MODULE_DESCRIPTION("Network MDIO bus devres helpers");
+ MODULE_LICENSE("GPL");
+diff --git a/include/linux/fwnode_mdio.h b/include/linux/fwnode_mdio.h
+index 31ef71a81f4e..58ac85cb0590 100644
+--- a/include/linux/fwnode_mdio.h
++++ b/include/linux/fwnode_mdio.h
+@@ -25,6 +25,17 @@ static inline int fwnode_mdiobus_register(struct mii_bus *mdio,
+ 	return __fwnode_mdiobus_register(mdio, fwnode, THIS_MODULE);
+ }
+ 
++int __devm_fwnode_mdiobus_register(struct device *dev, struct mii_bus *mdio,
++				   struct fwnode_handle *fwnode,
++				   struct module *owner);
++
++static inline int devm_fwnode_mdiobus_register(struct device *dev,
++					   struct mii_bus *mdio,
++					   struct fwnode_handle *fwnode)
++{
++	return __devm_fwnode_mdiobus_register(dev, mdio, fwnode, THIS_MODULE);
++}
++
+ #else /* CONFIG_FWNODE_MDIO */
+ int fwnode_mdiobus_phy_device_register(struct mii_bus *mdio,
+ 				       struct phy_device *phy,
+-- 
+2.47.3
+

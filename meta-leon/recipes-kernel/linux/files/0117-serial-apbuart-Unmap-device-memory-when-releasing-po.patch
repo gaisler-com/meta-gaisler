@@ -1,0 +1,29 @@
+From f2794a714e90ce18e1491524c4c4cdae406706b0 Mon Sep 17 00:00:00 2001
+From: Ludwig Rydberg <ludwig.rydberg@gaisler.com>
+Date: Tue, 19 Nov 2024 08:24:53 +0100
+Subject: [PATCH 117/204] serial: apbuart: Unmap device memory when releasing
+ port
+
+Unmap the device memory to avoid a resource leak when removing a port.
+
+Signed-off-by: Ludwig Rydberg <ludwig.rydberg@gaisler.com>
+---
+ drivers/tty/serial/apbuart.c | 2 ++
+ 1 file changed, 2 insertions(+)
+
+diff --git a/drivers/tty/serial/apbuart.c b/drivers/tty/serial/apbuart.c
+index b3f2ee8fc4d5..8a43712e7f5f 100644
+--- a/drivers/tty/serial/apbuart.c
++++ b/drivers/tty/serial/apbuart.c
+@@ -270,6 +270,8 @@ static const char *apbuart_type(struct uart_port *port)
+ static void apbuart_release_port(struct uart_port *port)
+ {
+ 	release_mem_region(port->mapbase, 0x100);
++	iounmap(port->membase);
++	port->membase = NULL;
+ }
+ 
+ static int apbuart_scan_fifo_size(struct uart_port *port, int portnumber);
+-- 
+2.47.3
+

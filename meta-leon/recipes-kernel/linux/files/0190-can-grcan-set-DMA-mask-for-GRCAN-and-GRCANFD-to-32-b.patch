@@ -1,0 +1,31 @@
+From c4e48052d22b0f1b6a4754cfbc43a86b7854bb0f Mon Sep 17 00:00:00 2001
+From: Daniel Hellstrom <daniel@gaisler.com>
+Date: Mon, 7 Jun 2021 15:06:14 +0200
+Subject: [PATCH 190/204] can: grcan: set DMA mask for GRCAN and GRCANFD to
+ 32-bit
+
+Signed-off-by: Arun Muthusamy <arun.muthusamy@gaisler.com>
+---
+ drivers/net/can/grcan.c | 6 ++++++
+ 1 file changed, 6 insertions(+)
+
+diff --git a/drivers/net/can/grcan.c b/drivers/net/can/grcan.c
+index 3e4c0d4344b7..b3e96971ee2d 100644
+--- a/drivers/net/can/grcan.c
++++ b/drivers/net/can/grcan.c
+@@ -1075,6 +1075,12 @@ static int grcan_allocate_dma_buffers(struct net_device *dev,
+ 
+ 	/* Extra GRCAN_BUFFER_ALIGNMENT to allow for alignment */
+ 	dma->base_size = lsize + ssize + GRCAN_BUFFER_ALIGNMENT;
++
++	/* On 64-bit systems.. GRCAN and GRCANFD can only address 32-bit */
++	if (dma_set_mask_and_coherent(priv->ofdev_dev, DMA_BIT_MASK(32))) {
++		netdev_warn(dev, "No suitable DMA available\n");
++		return -ENOMEM;
++	}
+ 	dma->base_buf = dma_alloc_coherent(priv->ofdev_dev,
+ 					   dma->base_size,
+ 					   &dma->base_handle,
+-- 
+2.47.3
+

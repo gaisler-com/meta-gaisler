@@ -1,0 +1,76 @@
+From 25d09941832f9660d2d8eacad28c3754352c20fa Mon Sep 17 00:00:00 2001
+From: Ludwig Rydberg <ludwig.rydberg@gaisler.com>
+Date: Thu, 3 Apr 2025 09:51:12 +0200
+Subject: [PATCH 109/204] sparc32: leon: Keep irqs disabled after ipi until
+ rtrap handling
+
+Avoid restoring PSR in the trap entry code and instead let it be
+handled by the common return trap code as for other interrupts.
+
+This fixes a splat about a possible stackoverflow, and ultimately
+it avoids a complete system crash when heavily loading the system
+using hackbench on a non-preemption kernel.
+
+The following splat can be observed when looping (on a non-preemption
+kernel + high resolution timers enabled):
+
+cyclictest -p80 -l10000 -i1000 -d1000 -M -S &
+hackbench -T -s 512 -l 10000 -g 15 -f 25 > /dev/null 2>&1 &
+
+Kernel panic - not syncing: low stack detected by irq handler - check messages
+CPU: 1 UID: 0 PID: 3155 Comm: hackbench Not tainted 6.13.8 #29
+[f0014708 :
+dump_stack+0x8/0x18 ]
+[f000a8ec :
+panic+0x10c/0x3c0 ]
+[f000a34c :
+print_stack_overflow+0x2c/0x44 ]
+[f0022108 :
+leonsmp_ipi_interrupt+0xf0/0x128 ]
+[f0015b44 :
+smpleon_ipi+0x68/0x88 ]
+[f0015b44 :
+smpleon_ipi+0x68/0x88 ]
+[f0015b44 :
+smpleon_ipi+0x68/0x88 ]
+[f0015b44 :
+smpleon_ipi+0x68/0x88 ]
+[f0015b44 :
+smpleon_ipi+0x68/0x88 ]
+[f0015b44 :
+smpleon_ipi+0x68/0x88 ]
+[f0015b44 :
+smpleon_ipi+0x68/0x88 ]
+[f0015b44 :
+smpleon_ipi+0x68/0x88 ]
+[f0015b44 :
+smpleon_ipi+0x68/0x88 ]
+[f0015b44 :
+smpleon_ipi+0x68/0x88 ]
+[f0015b44 :
+smpleon_ipi+0x68/0x88 ]
+[f0015b44 :
+smpleon_ipi+0x68/0x88 ]
+... the stack dump does not show all entries ...
+
+Signed-off-by: Ludwig Rydberg <ludwig.rydberg@gaisler.com>
+---
+ arch/sparc/kernel/entry.S | 2 --
+ 1 file changed, 2 deletions(-)
+
+diff --git a/arch/sparc/kernel/entry.S b/arch/sparc/kernel/entry.S
+index 41833d4c1ddc..5597587b8905 100644
+--- a/arch/sparc/kernel/entry.S
++++ b/arch/sparc/kernel/entry.S
+@@ -426,8 +426,6 @@ smpleon_ipi:
+ 	call	trace_hardirqs_on
+ 	 nop
+ #endif
+-	wr	%l0, PSR_ET, %psr
+-	WRITE_PAUSE
+ 	RESTORE_ALL
+ 
+ 	.align	4
+-- 
+2.47.3
+

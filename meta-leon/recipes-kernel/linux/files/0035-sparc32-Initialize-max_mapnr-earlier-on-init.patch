@@ -1,0 +1,67 @@
+From e7bededeff29e49878a46d6a6e260d6f990098c3 Mon Sep 17 00:00:00 2001
+From: Ludwig Rydberg <ludwig.rydberg@gaisler.com>
+Date: Mon, 29 Jan 2024 08:42:57 +0100
+Subject: [PATCH 035/204] sparc32: Initialize max_mapnr earlier on init
+
+Assign max_mapnr earlier during init (during setup_arch instead of
+mem_init), right away after the required data is available.
+By doing this, pfn_valid() can be used earlier.
+
+The max_mapnr variable is utilized in the pfn_valid() method in order
+to determine the upper PFN space boundary.
+
+Before this patch:
+
+setup_arch()
++-> pfn_base is set here
++-> paging_init()
+  +-> srmmu_paging_init()
+    +-> last_valid_pfn is set here
+
+... calls to pfn_valid would use unitialised max_mapnr ...
+
+mem_init()
++-> # max_mapnr was set here
+
+After this patch:
+
+setup_arch()
++-> pfn_base is set here
++-> paging_init()
+  +-> srmmu_paging_init()
+    +-> last_valid_pfn is set here
+    +-> max_mapnr is now set here
+
+Signed-off-by: Ludwig Rydberg <ludwig.rydberg@gaisler.com>
+---
+ arch/sparc/mm/init_32.c | 1 -
+ arch/sparc/mm/srmmu.c   | 1 +
+ 2 files changed, 1 insertion(+), 1 deletion(-)
+
+diff --git a/arch/sparc/mm/init_32.c b/arch/sparc/mm/init_32.c
+index d96a14ffceeb..6b58da14edc6 100644
+--- a/arch/sparc/mm/init_32.c
++++ b/arch/sparc/mm/init_32.c
+@@ -275,7 +275,6 @@ void __init mem_init(void)
+ 
+ 	taint_real_pages();
+ 
+-	max_mapnr = last_valid_pfn - pfn_base;
+ 	high_memory = __va(max_low_pfn << PAGE_SHIFT);
+ 	memblock_free_all();
+ 
+diff --git a/arch/sparc/mm/srmmu.c b/arch/sparc/mm/srmmu.c
+index 54add528f3c9..b3ceda130710 100644
+--- a/arch/sparc/mm/srmmu.c
++++ b/arch/sparc/mm/srmmu.c
+@@ -930,6 +930,7 @@ void __init srmmu_paging_init(void)
+ 
+ 	pages_avail = 0;
+ 	last_valid_pfn = bootmem_init(&pages_avail);
++	max_mapnr = last_valid_pfn - pfn_base;
+ 
+ 	srmmu_nocache_calcsize();
+ 	srmmu_nocache_init();
+-- 
+2.47.3
+

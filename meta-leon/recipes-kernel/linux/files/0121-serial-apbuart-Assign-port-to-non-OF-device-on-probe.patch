@@ -1,0 +1,103 @@
+From 31e7f2eed97d1207a421b65a45d0c391a17a00a3 Mon Sep 17 00:00:00 2001
+From: Ludwig Rydberg <ludwig.rydberg@gaisler.com>
+Date: Tue, 19 Nov 2024 08:25:06 +0100
+Subject: [PATCH 121/204] serial: apbuart: Assign port to non-OF device on
+ probe
+
+A device without a pre-configured will get assigned an available port.
+This will also work for a device with a node as the function that
+assigns a new port use the device_property* API which handles both OF
+and non-OF properties.
+
+Signed-off-by: Ludwig Rydberg <ludwig.rydberg@gaisler.com>
+---
+ drivers/tty/serial/apbuart.c | 54 ++++++++++++++++++++++++++----------
+ 1 file changed, 40 insertions(+), 14 deletions(-)
+
+diff --git a/drivers/tty/serial/apbuart.c b/drivers/tty/serial/apbuart.c
+index ff3ad0ff05a9..a9cf5b692a09 100644
+--- a/drivers/tty/serial/apbuart.c
++++ b/drivers/tty/serial/apbuart.c
+@@ -704,21 +704,15 @@ static struct uart_driver grlib_apbuart_driver = {
+ /* OF Platform Driver                                                       */
+ /* ======================================================================== */
+ 
++static struct uart_port *apbuart_try_assign_port(struct device *dev);
++
+ static int apbuart_probe(struct platform_device *op)
+ {
+-	int i;
+ 	struct uart_port *port = NULL;
+ 	struct clk *clk;
+ 
+-	/* Find out if the device has a pre-configured port */
+-	if (op->dev.of_node) {
+-		for (i = 0; i < UART_NR; i++) {
+-			if (op->dev.of_node == grlib_apbuart_nodes[i]) {
+-				port = &grlib_apbuart_ports[i];
+-				break;
+-			}
+-		}
+-	}
++	/* Try to assign a port to the device */
++	port = apbuart_try_assign_port(&op->dev);
+ 
+ 	if (IS_ERR_OR_NULL(port))
+ 		return dev_err_probe(&op->dev, PTR_ERR(port),
+@@ -787,6 +781,41 @@ static int grlib_apbuart_configure_one_port(u32 line, int ampopts,
+ 	return 0;
+ }
+ 
++static struct uart_port *apbuart_try_assign_port(struct device *dev)
++{
++	int line;
++	int ampopts = -1;
++	int ret;
++	u32 freq_hz = 0;
++	u32 regs = 0;
++
++	/* Find out if the device has a pre-configured port */
++	if (dev->of_node) {
++		for (line = 0; line < UART_NR; line++)
++			if (dev->of_node == grlib_apbuart_nodes[line])
++				return &grlib_apbuart_ports[line];
++	}
++
++	/* Try to assign the line of the port */
++	for (line = 0; line < UART_NR; line++)
++		if (!grlib_apbuart_ports[line].mapbase)
++			break;
++
++	/* We support maximum UART_NR uarts ... */
++	if (line >= UART_NR)
++		return ERR_PTR(-ENODEV);
++
++	device_property_read_u32(dev, "ampopts", &ampopts);
++	device_property_read_u32(dev, "reg", &regs);
++	device_property_read_u32(dev, "freq", &freq_hz);
++
++	ret = grlib_apbuart_configure_one_port(line, ampopts, regs, freq_hz);
++	if (ret)
++		return ERR_PTR(ret);
++
++	return &grlib_apbuart_ports[line];
++}
++
+ static int __init grlib_apbuart_configure(void)
+ {
+ 	struct device_node *np;
+@@ -829,10 +858,7 @@ static int __init grlib_apbuart_init(void)
+ 	int ret = 0;
+ 
+ 	if (!IS_ENABLED(CONFIG_SERIAL_GRLIB_GAISLER_APBUART_CONSOLE))
+-		ret = grlib_apbuart_configure();
+-
+-	if (ret)
+-		return ret;
++		grlib_apbuart_configure();
+ 
+ 	printk(KERN_INFO "Serial: GRLIB APBUART driver\n");
+ 
+-- 
+2.47.3
+

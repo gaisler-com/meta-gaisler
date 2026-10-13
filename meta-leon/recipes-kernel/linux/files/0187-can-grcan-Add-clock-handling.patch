@@ -1,0 +1,42 @@
+From a9943c64768cdf89ea729334965f6ef1e742fcc9 Mon Sep 17 00:00:00 2001
+From: Daniel Hellstrom <daniel@gaisler.com>
+Date: Wed, 2 Jun 2021 11:10:56 +0200
+Subject: [PATCH 187/204] can: grcan: Add clock handling
+
+Add clock handling and add error messages for missing 'freq' DT property.
+
+Signed-off-by: Arun Muthusamy <arun.muthusamy@gaisler.com>
+---
+ drivers/net/can/grcan.c | 16 ++++++++++++++--
+ 1 file changed, 14 insertions(+), 2 deletions(-)
+
+diff --git a/drivers/net/can/grcan.c b/drivers/net/can/grcan.c
+index 0e7fa323014b..812c369447a0 100644
+--- a/drivers/net/can/grcan.c
++++ b/drivers/net/can/grcan.c
+@@ -1665,8 +1665,20 @@ static int grcan_probe(struct platform_device *ofdev)
+ 
+ 	err = of_property_read_u32(np, "freq", &ambafreq);
+ 	if (err) {
+-		dev_err(&ofdev->dev, "unable to fetch \"freq\" property\n");
+-		goto exit_error;
++		clk = devm_clk_get(&ofdev->dev, NULL);
++		if (IS_ERR(clk)) {
++			dev_err_probe(&ofdev->dev, PTR_ERR(clk),
++				      "Failed both to get \"freq\" property and clock for fallback\n");
++			err = PTR_ERR(clk);
++			goto exit_error;
++		}
++		if (clk) {
++			ambafreq = clk_get_rate(clk);
++			if (!ambafreq) {
++				dev_err(&ofdev->dev, "Invalid or Uninitialized clock\n");
++				return -EINVAL;
++			}
++		}
+ 	}
+ 
+ 	base = devm_platform_ioremap_resource(ofdev, 0);
+-- 
+2.47.3
+

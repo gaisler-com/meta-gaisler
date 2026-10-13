@@ -1,0 +1,34 @@
+From d6a0a5cc04425ca281ebd6d36377fd7137c19ed8 Mon Sep 17 00:00:00 2001
+From: Ludwig Rydberg <ludwig.rydberg@gaisler.com>
+Date: Tue, 19 Nov 2024 08:24:57 +0100
+Subject: [PATCH 118/204] serial: apbuart: Ensure to pre-configure ports once
+
+Avoid calling grlib_apbuart_configure twice when a console is enabled.
+
+Signed-off-by: Ludwig Rydberg <ludwig.rydberg@gaisler.com>
+---
+ drivers/tty/serial/apbuart.c | 7 ++++---
+ 1 file changed, 4 insertions(+), 3 deletions(-)
+
+diff --git a/drivers/tty/serial/apbuart.c b/drivers/tty/serial/apbuart.c
+index 8a43712e7f5f..2068b310669d 100644
+--- a/drivers/tty/serial/apbuart.c
++++ b/drivers/tty/serial/apbuart.c
+@@ -805,10 +805,11 @@ static int __init grlib_apbuart_configure(void)
+ 
+ static int __init grlib_apbuart_init(void)
+ {
+-	int ret;
++	int ret = 0;
++
++	if (!IS_ENABLED(CONFIG_SERIAL_GRLIB_GAISLER_APBUART_CONSOLE))
++		ret = grlib_apbuart_configure();
+ 
+-	/* Find all APBUARTS in device the tree and initialize their ports */
+-	ret = grlib_apbuart_configure();
+ 	if (ret)
+ 		return ret;
+ 
+-- 
+2.47.3
+

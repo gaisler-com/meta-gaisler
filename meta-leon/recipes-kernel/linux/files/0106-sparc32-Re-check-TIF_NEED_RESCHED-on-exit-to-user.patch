@@ -1,0 +1,52 @@
+From 34a0069b9c063be6a0f4d6eb53ce025bc2c8fc6f Mon Sep 17 00:00:00 2001
+From: Ludwig Rydberg <ludwig.rydberg@gaisler.com>
+Date: Tue, 4 Feb 2025 08:29:09 +0100
+Subject: [PATCH 106/204] sparc32: Re-check TIF_NEED_RESCHED on exit to user
+
+Loop the TIF_NEED_RESCHED check until in case there are more work to be
+scheduled.
+
+Signed-off-by: Ludwig Rydberg <ludwig.rydberg@gaisler.com>
+---
+ arch/sparc/kernel/rtrap_32.S | 10 +++++++---
+ 1 file changed, 7 insertions(+), 3 deletions(-)
+
+diff --git a/arch/sparc/kernel/rtrap_32.S b/arch/sparc/kernel/rtrap_32.S
+index cd261cddbb1b..518b7168e7fe 100644
+--- a/arch/sparc/kernel/rtrap_32.S
++++ b/arch/sparc/kernel/rtrap_32.S
+@@ -50,7 +50,7 @@ rtrap_7win_patch5:	and	%g1, 0x7f, %g1
+ ret_trap_entry:
+ 	andcc	%t_psr, PSR_PS, %g0
+ 	sethi	%hi(PSR_SYSCALL), %g1
+-	be	1f
++	be	ret_to_user
+ 	 andn	%t_psr, %g1, %t_psr
+ 
+ 	wr	%t_psr, 0x0, %psr
+@@ -68,8 +68,10 @@ ret_trap_nmi:
+        b               ret_trap_kernel
+         nop
+ 
+-1:
++ret_to_user:
+ 	ld	[%curptr + TI_FLAGS], %g2
++
++ret_chk_need_resched:
+ 	andcc	%g2, (_TIF_NEED_RESCHED_MASK), %g0
+ 	bz,a	signal_p
+ 	 nop
+@@ -77,7 +79,9 @@ ret_trap_nmi:
+ 	call	schedule
+ 	 nop
+ 
+-	ld	[%curptr + TI_FLAGS], %g2
++	b	ret_chk_need_resched
++	 ld	[%curptr + TI_FLAGS], %g2
++
+ signal_p:
+ 	andcc	%g2, _TIF_DO_NOTIFY_RESUME_MASK, %g0
+ 	bz,a	ret_trap_continue
+-- 
+2.47.3
+

@@ -1,0 +1,61 @@
+From eaf9115179454734e24014dfd132958420a39e9c Mon Sep 17 00:00:00 2001
+From: Ludwig Rydberg <ludwig.rydberg@gaisler.com>
+Date: Fri, 25 Apr 2025 14:06:24 +0200
+Subject: [PATCH 088/204] sparc32: Disable preemption when doing atomic actions
+ in futexes
+
+Disable preemption around atomic operations in futexes to guarantee data
+integrity.
+
+Co-developed-by: Merlin Kooshmanian <mkoosh.dev@gmail.com>
+Signed-off-by: Ludwig Rydberg <ludwig.rydberg@gaisler.com>
+---
+ arch/sparc/include/asm/futex_32.h | 11 +++++++++++
+ 1 file changed, 11 insertions(+)
+
+diff --git a/arch/sparc/include/asm/futex_32.h b/arch/sparc/include/asm/futex_32.h
+index 992a1f0e8f1c..0228cb0f0f9a 100644
+--- a/arch/sparc/include/asm/futex_32.h
++++ b/arch/sparc/include/asm/futex_32.h
+@@ -39,6 +39,10 @@ static inline int arch_futex_atomic_op_inuser(int op, int oparg, int *oval,
+ 	if (unlikely((((unsigned long) uaddr) & 0x3UL)))
+ 		return -EINVAL;
+ 
++#ifndef CONFIG_SMP
++	preempt_disable();
++#endif
++
+ 	/*
+ 	 * Not all LEONs gets traps as if in user mode when using ASI 0xa in
+ 	 * supervisor mode, so check explicitly.
+@@ -66,6 +70,10 @@ static inline int arch_futex_atomic_op_inuser(int op, int oparg, int *oval,
+ 		ret = -ENOSYS;
+ 	}
+ 
++#ifndef CONFIG_SMP
++	preempt_enable();
++#endif
++
+ 	if (!ret)
+ 		*oval = oldval;
+ 
+@@ -85,6 +93,7 @@ futex_atomic_cmpxchg_inatomic(u32 *uval, u32 __user *uaddr,
+ 	if (unlikely(!access_ok(uaddr, 4)))
+ 		return -EFAULT;
+ 
++	preempt_disable();
+ 	__asm__ __volatile__(
+ 	"\n1:	casa	[%4] 0xb, %3, %1\n"
+ 	"2:\n"
+@@ -103,6 +112,8 @@ futex_atomic_cmpxchg_inatomic(u32 *uval, u32 __user *uaddr,
+ 	: "memory");
+ 
+ 	*uval = newval;
++	preempt_enable();
++
+ 	return ret;
+ }
+ #else /* CONFIG_SPARC_LEON_CAS */
+-- 
+2.47.3
+

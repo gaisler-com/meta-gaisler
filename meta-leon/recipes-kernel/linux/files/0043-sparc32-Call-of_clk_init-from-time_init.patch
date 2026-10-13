@@ -1,0 +1,42 @@
+From e1dca554f33d82ee0fe0064d8a4f7412a72612b5 Mon Sep 17 00:00:00 2001
+From: Ludwig Rydberg <ludwig.rydberg@gaisler.com>
+Date: Thu, 4 Jan 2024 08:01:39 +0100
+Subject: [PATCH 043/204] sparc32: Call of_clk_init() from time_init()
+
+Clock drivers commonly use the helper macros (CLK_OF_DECLARE) available
+from the common clock framework for registering clock devices.
+
+For this to work, of_clk_init() must be called by the arch.
+This is commonly called in time_init but it was missing for sparc.
+
+Signed-off-by: Ludwig Rydberg <ludwig.rydberg@gaisler.com>
+---
+ arch/sparc/kernel/time_32.c | 5 +++++
+ 1 file changed, 5 insertions(+)
+
+diff --git a/arch/sparc/kernel/time_32.c b/arch/sparc/kernel/time_32.c
+index 578fd0d49f30..8ff75406406a 100644
+--- a/arch/sparc/kernel/time_32.c
++++ b/arch/sparc/kernel/time_32.c
+@@ -33,6 +33,7 @@
+ #include <linux/ioport.h>
+ #include <linux/profile.h>
+ #include <linux/of.h>
++#include <linux/of_clk.h>
+ #include <linux/platform_device.h>
+ 
+ #include <asm/mc146818rtc.h>
+@@ -348,6 +349,10 @@ void __init time_init(void)
+ 	sparc_config.features = 0;
+ 	late_time_init = sparc32_late_time_init;
+ 
++#ifdef CONFIG_COMMON_CLK
++	of_clk_init(NULL);
++#endif
++
+ 	if (pcic_present())
+ 		pci_time_init();
+ 	else
+-- 
+2.47.3
+

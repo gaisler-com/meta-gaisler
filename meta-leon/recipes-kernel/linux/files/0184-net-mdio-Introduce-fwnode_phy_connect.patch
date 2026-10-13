@@ -1,0 +1,62 @@
+From 5fc0dc3bb680d0ce1b2ef2c280d50860320432e3 Mon Sep 17 00:00:00 2001
+From: Ludwig Rydberg <ludwig.rydberg@gaisler.com>
+Date: Tue, 4 Mar 2025 14:24:06 +0100
+Subject: [PATCH 184/204] net: mdio: Introduce fwnode_phy_connect()
+
+Add a fwnode based phy_connect function.
+
+Signed-off-by: Ludwig Rydberg <ludwig.rydberg@gaisler.com>
+---
+ drivers/net/mdio/fwnode_mdio.c | 23 +++++++++++++++++++++++
+ include/linux/fwnode_mdio.h    |  4 ++++
+ 2 files changed, 27 insertions(+)
+
+diff --git a/drivers/net/mdio/fwnode_mdio.c b/drivers/net/mdio/fwnode_mdio.c
+index 78c568d3fc9a..9b67c6469772 100644
+--- a/drivers/net/mdio/fwnode_mdio.c
++++ b/drivers/net/mdio/fwnode_mdio.c
+@@ -416,3 +416,26 @@ int __fwnode_mdiobus_register(struct mii_bus *mdio,
+ 	return rc;
+ }
+ EXPORT_SYMBOL(__fwnode_mdiobus_register);
++
++struct phy_device *fwnode_phy_connect(struct net_device *dev,
++				      struct fwnode_handle *phy_fh,
++				      void (*hndlr)(struct net_device *),
++				      u32 flags,
++				      phy_interface_t iface)
++{
++	struct phy_device *phy = fwnode_phy_find_device(phy_fh);
++	int ret;
++
++	if (!phy)
++		return NULL;
++
++	phy->dev_flags |= flags;
++
++	ret = phy_connect_direct(dev, phy, hndlr, iface);
++
++	/* refcount is held by phy_connect_direct() on success */
++	put_device(&phy->mdio.dev);
++
++	return ret ? NULL : phy;
++}
++EXPORT_SYMBOL(fwnode_phy_connect);
+diff --git a/include/linux/fwnode_mdio.h b/include/linux/fwnode_mdio.h
+index 58ac85cb0590..376bdd3cf260 100644
+--- a/include/linux/fwnode_mdio.h
++++ b/include/linux/fwnode_mdio.h
+@@ -35,6 +35,10 @@ static inline int devm_fwnode_mdiobus_register(struct device *dev,
+ {
+ 	return __devm_fwnode_mdiobus_register(dev, mdio, fwnode, THIS_MODULE);
+ }
++struct phy_device *
++fwnode_phy_connect(struct net_device *dev, struct fwnode_handle *fwnode,
++		   void (*hndlr)(struct net_device *), u32 flags,
++		   phy_interface_t iface);
+ 
+ #else /* CONFIG_FWNODE_MDIO */
+ int fwnode_mdiobus_phy_device_register(struct mii_bus *mdio,
+-- 
+2.47.3
+

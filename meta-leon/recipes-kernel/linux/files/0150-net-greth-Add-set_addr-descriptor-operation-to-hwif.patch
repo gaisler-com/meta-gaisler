@@ -1,0 +1,143 @@
+From f02a10e2ed0815829f4d1824005b48fe01345a57 Mon Sep 17 00:00:00 2001
+From: Ludwig Rydberg <ludwig.rydberg@gaisler.com>
+Date: Sun, 21 Sep 2025 22:12:02 +0200
+Subject: [PATCH 150/204] net: greth: Add set_addr() descriptor operation to
+ hwif
+
+Let the descriptor address be written through hwif to hide the
+descriptor specific layout (which differs between GRETH/GRETH_GBIT and
+GRETH2) from greth main.
+
+Signed-off-by: Ludwig Rydberg <ludwig.rydberg@gaisler.com>
+---
+ drivers/net/ethernet/aeroflex/greth_gbit.c |  9 +++++++++
+ drivers/net/ethernet/aeroflex/greth_hw.h   |  6 ++++++
+ drivers/net/ethernet/aeroflex/greth_main.c | 17 ++++++-----------
+ 3 files changed, 21 insertions(+), 11 deletions(-)
+
+diff --git a/drivers/net/ethernet/aeroflex/greth_gbit.c b/drivers/net/ethernet/aeroflex/greth_gbit.c
+index 526448ce7b47..f29c6734321e 100644
+--- a/drivers/net/ethernet/aeroflex/greth_gbit.c
++++ b/drivers/net/ethernet/aeroflex/greth_gbit.c
+@@ -45,6 +45,13 @@ static u32 greth_gbit_get_status(struct greth_hw *self, void *desc)
+ 	return greth_read_bd(&bdp->stat);
+ }
+ 
++static void greth_gbit_set_addr(struct greth_hw *self, void *desc, dma_addr_t addr)
++{
++	struct greth_bd *bpd = desc;
++
++	greth_write_bd(&bpd->addr, addr);
++}
++
+ static int greth_gbit_hw_caps_init(struct greth_hw *self)
+ {
+ 	struct greth_regs __iomem *greth_regs = self->regs;
+@@ -68,10 +75,12 @@ static const struct greth_hwif greth_gbit_hwif = {
+ 	.txbd_ops = {
+ 		.set_bd_base = greth_gbit_set_txbd_base,
+ 		.get_status = greth_gbit_get_status,
++		.set_addr = greth_gbit_set_addr,
+ 	},
+ 	.rxbd_ops = {
+ 		.set_bd_base = greth_gbit_set_rxbd_base,
+ 		.get_status = greth_gbit_get_status,
++		.set_addr = greth_gbit_set_addr,
+ 	},
+ };
+ 
+diff --git a/drivers/net/ethernet/aeroflex/greth_hw.h b/drivers/net/ethernet/aeroflex/greth_hw.h
+index 99a08bb5ff11..62098aa2d097 100644
+--- a/drivers/net/ethernet/aeroflex/greth_hw.h
++++ b/drivers/net/ethernet/aeroflex/greth_hw.h
+@@ -19,6 +19,7 @@ struct greth_hw_cfg {
+ struct greth_bd_ops {
+ 	void (*set_bd_base)(struct greth_hw *self, dma_addr_t addr);
+ 	u32 (*get_status)(struct greth_hw *self, void *desc);
++	void (*set_addr)(struct greth_hw *self, void *desc, dma_addr_t addr);
+ };
+ 
+ struct greth_hwif {
+@@ -42,4 +43,9 @@ static inline u32 greth_read_bd(u32 *bd)
+ 	return __raw_readl(bd);
+ }
+ 
++static inline void greth_write_bd(u32 *bd, u32 val)
++{
++	__raw_writel(val, bd);
++}
++
+ #endif
+diff --git a/drivers/net/ethernet/aeroflex/greth_main.c b/drivers/net/ethernet/aeroflex/greth_main.c
+index c7804304ceac..88f9c1593d03 100644
+--- a/drivers/net/ethernet/aeroflex/greth_main.c
++++ b/drivers/net/ethernet/aeroflex/greth_main.c
+@@ -82,11 +82,6 @@ static int greth_close(struct net_device *dev);
+ static int greth_set_mac_add(struct net_device *dev, void *p);
+ static void greth_set_multicast_list(struct net_device *dev);
+ 
+-static inline void greth_write_bd(u32 *bd, u32 val)
+-{
+-	__raw_writel(val, bd);
+-}
+-
+ #define GRETH_REGORIN(a, v)         (GRETH_REGSAVE(a, (GRETH_REGLOAD(a) | (v))))
+ #define GRETH_REGANDIN(a, v)        (GRETH_REGSAVE(a, (GRETH_REGLOAD(a) & (v))))
+ 
+@@ -259,7 +254,7 @@ static int greth_init_rings(struct greth_private *greth)
+ 				goto cleanup;
+ 			}
+ 			greth->rx_skbuff[i] = skb;
+-			greth_write_bd(&rx_bd[i].addr, dma_addr);
++			greth->hw.hwif->rxbd_ops.set_addr(&greth->hw, &rx_bd[i], dma_addr);
+ 			greth_write_bd(&rx_bd[i].stat, GRETH_BD_EN | GRETH_BD_IE);
+ 		}
+ 
+@@ -286,7 +281,7 @@ static int greth_init_rings(struct greth_private *greth)
+ 					dev_err(greth->dev, "Could not create initial DMA mapping\n");
+ 				goto cleanup;
+ 			}
+-			greth_write_bd(&rx_bd[i].addr, dma_addr);
++			greth->hw.hwif->rxbd_ops.set_addr(&greth->hw, &rx_bd[i], dma_addr);
+ 			greth_write_bd(&rx_bd[i].stat, GRETH_BD_EN | GRETH_BD_IE);
+ 		}
+ 		for (i = 0; i < GRETH_TXBD_NUM; i++) {
+@@ -309,7 +304,7 @@ static int greth_init_rings(struct greth_private *greth)
+ 					dev_err(greth->dev, "Could not create initial DMA mapping\n");
+ 				goto cleanup;
+ 			}
+-			greth_write_bd(&tx_bd[i].addr, dma_addr);
++			greth->hw.hwif->txbd_ops.set_addr(&greth->hw, &tx_bd[i], dma_addr);
+ 			greth_write_bd(&tx_bd[i].stat, 0);
+ 		}
+ 	}
+@@ -509,7 +504,7 @@ greth_start_xmit_gbit(struct sk_buff *skb, struct net_device *dev)
+ 	if (unlikely(dma_mapping_error(greth->dev, dma_addr)))
+ 		goto map_error;
+ 
+-	greth_write_bd(&bdp->addr, dma_addr);
++	greth->hw.hwif->txbd_ops.set_addr(&greth->hw, bdp, dma_addr);
+ 
+ 	curr_tx = NEXT_TX(greth->tx_next);
+ 
+@@ -542,7 +537,7 @@ greth_start_xmit_gbit(struct sk_buff *skb, struct net_device *dev)
+ 		if (unlikely(dma_mapping_error(greth->dev, dma_addr)))
+ 			goto frag_map_error;
+ 
+-		greth_write_bd(&bdp->addr, dma_addr);
++		greth->hw.hwif->txbd_ops.set_addr(&greth->hw, bdp, dma_addr);
+ 
+ 		curr_tx = NEXT_TX(curr_tx);
+ 	}
+@@ -936,7 +931,7 @@ static int greth_rx_gbit(struct net_device *dev, int limit)
+ 				netif_receive_skb(skb);
+ 
+ 				greth->rx_skbuff[greth->rx_cur] = newskb;
+-				greth_write_bd(&bdp->addr, dma_addr);
++				greth->hw.hwif->rxbd_ops.set_addr(&greth->hw, bdp, dma_addr);
+ 			} else {
+ 				if (net_ratelimit())
+ 					dev_warn(greth->dev, "Could not create DMA mapping, dropping packet\n");
+-- 
+2.47.3
+

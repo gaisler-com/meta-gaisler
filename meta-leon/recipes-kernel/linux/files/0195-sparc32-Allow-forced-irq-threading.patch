@@ -1,0 +1,29 @@
+From 3cf1e2be55cfbbc3ad2be78df6a75dcdf24e4acd Mon Sep 17 00:00:00 2001
+From: Ludwig Rydberg <ludwig.rydberg@gaisler.com>
+Date: Wed, 10 Dec 2025 16:57:31 +0100
+Subject: [PATCH 195/204] sparc32: Allow forced irq threading
+
+All identified (i.e timers) interrupt handlers that needs to run
+in hard irq context provide proper flags (NO_THREAD) when requesting
+interrupts making it safe to enable forced irq treading on sparc32.
+
+Signed-off-by: Ludwig Rydberg <ludwig.rydberg@gaisler.com>
+---
+ arch/sparc/Kconfig | 1 +
+ 1 file changed, 1 insertion(+)
+
+diff --git a/arch/sparc/Kconfig b/arch/sparc/Kconfig
+index af0be50c9a77..9fe7d8a7d8cc 100644
+--- a/arch/sparc/Kconfig
++++ b/arch/sparc/Kconfig
+@@ -73,6 +73,7 @@ config SPARC32
+ 	select HAVE_DYNAMIC_FTRACE if SPARC_LEON_CAS
+ 	select ARCH_SUPPORTS_RT
+ 	select ARCH_HAS_PREEMPT_LAZY
++	select IRQ_FORCED_THREADING
+ 
+ config SPARC64
+ 	def_bool 64BIT
+-- 
+2.47.3
+

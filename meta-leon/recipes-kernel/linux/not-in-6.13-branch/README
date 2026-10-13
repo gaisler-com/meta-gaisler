@@ -1,0 +1,47 @@
+Patches from meta-leon's old linux-yocto 5.10 series that are NOT applied.
+
+Already forward-ported and now living in files/ (applied by the recipe):
+  TN-0010 errata fix   -> files/0205-*  (cherry-pick of b34310b3, clean)
+  TN-0018 errata fix   -> files/0206-*  (cherry-pick of e7652a13)
+  SafeSU GR765 perf    -> files/0207-*
+
+What remains here is the b2bst errata series, which is NOT applied:
+  0021 sparc32: leon: Add fixes for leon3ft b2b store errata
+  0022 sparc32: leon: Remove optimization giving b2bst false positives
+
+0021 does two things: it adds B2B_*_NOP macros (gated on the GCC-predefined
+__FIX_LEON3FT_B2BST), and it inserts those nops between back-to-back stores in
+hand-written sparc32 assembly. The macro part and the header/include changes
+port cleanly. The assembly part does not, because upstream rewrote the files it
+touches between 5.10 and 6.13:
+
+  arch/sparc/lib/checksum_32.S  raw ldd/st -> EX() exception-table macros, and
+                                the instruction order the 5.10 patch relies on
+                                no longer exists.
+  arch/sparc/lib/copy_user.S    raw ldd/std -> LD()/ST() macros with named
+                                fault labels.
+  arch/sparc/lib/memset.S       raw std -> STORE()/STORE_LAST() macros. Worse,
+                                the 5.10 patch also rewrites the fault-fixup
+                                index arithmetic (cmp %g2,16 vs 8; sub %g2,17;
+                                sll %g2,2 vs 3) to match the instruction count
+                                of the nop-padded loop. That arithmetic is
+                                coupled to the exact loop body, which is now
+                                different.
+
+Resolving those by hand would produce assembly that looks plausible and
+assembles, but a wrong nop placement or a wrong fixup index is a silent
+data-corruption bug on the error path, not a build failure. A correct forward
+port also has to re-scan 6.13's sparc32 assembly for back-to-back store pairs
+that did not exist in 5.10 - replaying the old hunks is not sufficient.
+
+This needs the LEON kernel maintainer (all four errata commits are
+Signed-off-by Andreas Larsson) plus LEON3FT hardware validation.
+
+0022 (-fno-jump-tables) is left out with 0021; it only exists to reduce
+b2bst false positives during analysis and its own commit message says it "is
+not known to actually be needed".
+
+Note: the 6.13 branch already carries SPARC_LEON_FIX_UT700 but deliberately
+dropped both the "select SPARC_LEON_FIX_TN0018" and the "-fno-jump-tables"
+that the 5.10 branch had, so re-adding them may be reversing an intentional
+decision rather than fixing an oversight. Worth confirming before enabling.

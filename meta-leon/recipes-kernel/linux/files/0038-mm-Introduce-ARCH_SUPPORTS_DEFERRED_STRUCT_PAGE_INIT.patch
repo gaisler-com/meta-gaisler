@@ -1,0 +1,39 @@
+From 2081ee9c6e194138f066cd2b90d735d4bb8dd296 Mon Sep 17 00:00:00 2001
+From: Ludwig Rydberg <ludwig.rydberg@gaisler.com>
+Date: Tue, 5 Dec 2023 09:42:59 +0100
+Subject: [PATCH 038/204] mm: Introduce ARCH_SUPPORTS_DEFERRED_STRUCT_PAGE_INIT
+
+This configuration option makes it possible to override the
+default value of CONFIG_DEFERRED_STRUCT_PAGE_INIT to make it
+possible for a non-64bit arch to support it.
+
+Signed-off-by: Ludwig Rydberg <ludwig.rydberg@gaisler.com>
+---
+ mm/Kconfig | 7 ++++++-
+ 1 file changed, 6 insertions(+), 1 deletion(-)
+
+diff --git a/mm/Kconfig b/mm/Kconfig
+index 84000b016808..095cd90894dd 100644
+--- a/mm/Kconfig
++++ b/mm/Kconfig
+@@ -989,11 +989,16 @@ config STACK_MAX_DEFAULT_SIZE_MB
+ 
+ 	  A sane initial value is 100 MB.
+ 
++# For architectures that support deferred memory initialisation
++config ARCH_SUPPORTS_DEFERRED_STRUCT_PAGE_INIT
++	bool
++	default y if 64BIT
++
+ config DEFERRED_STRUCT_PAGE_INIT
+ 	bool "Defer initialisation of struct pages to kthreads"
+ 	depends on SPARSEMEM
+ 	depends on !NEED_PER_CPU_KM
+-	depends on 64BIT
++	depends on ARCH_SUPPORTS_DEFERRED_STRUCT_PAGE_INIT
+ 	depends on !KMSAN
+ 	select PADATA
+ 	help
+-- 
+2.47.3
+

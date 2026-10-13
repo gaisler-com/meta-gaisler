@@ -1,0 +1,56 @@
+From ecfb3a40052ce3523a913f19252ada3b53f8d53a Mon Sep 17 00:00:00 2001
+From: Ludwig Rydberg <ludwig.rydberg@gaisler.com>
+Date: Wed, 16 Oct 2024 11:40:12 +0200
+Subject: [PATCH 064/204] sparc32: Skip creating already created platform
+ devices
+
+There are drivers that can be created both from device tree bindings and
+as built in platform devices. An example of this are the clock drivers
+for fixed-clock and fixed-factor-clock clocks.
+
+They can either be probed directly from dt (declared by the macro
+CLK_OF_DECLARE which gets probed when of_clk_init is called) or as a
+built-in platform driver.
+
+When the clock drivers are created from dt, the flag OF_POPULATED is set
+by of_clk_init to indicate that the device has been created. This flag
+must then be checked before creating a platform device (see
+of_platform_device_create).
+
+On sparc32 this is handled a bit differently as the platform drivers are
+built from information provided by the OPENPROM and it did not skip
+already created devices leading to errors on boot (error -17 = -EEXIST):
+
+of_fixed_factor_clk: probe of ffd0ca50 failed with error -17
+of_fixed_clk: probe of ffd0ca44 failed with error -17
+
+Signed-off-by: Ludwig Rydberg <ludwig.rydberg@gaisler.com>
+---
+ arch/sparc/kernel/of_device_32.c | 7 ++++++-
+ 1 file changed, 6 insertions(+), 1 deletion(-)
+
+diff --git a/arch/sparc/kernel/of_device_32.c b/arch/sparc/kernel/of_device_32.c
+index 06012e68bdca..92c76bbb5a89 100644
+--- a/arch/sparc/kernel/of_device_32.c
++++ b/arch/sparc/kernel/of_device_32.c
+@@ -340,11 +340,16 @@ static void __init build_device_resources(struct platform_device *op,
+ static struct platform_device * __init scan_one_device(struct device_node *dp,
+ 						 struct device *parent)
+ {
+-	struct platform_device *op = kzalloc(sizeof(*op), GFP_KERNEL);
++	struct platform_device *op = NULL;
+ 	const struct linux_prom_irqs *intr;
+ 	struct dev_archdata *sd;
+ 	int len, i;
+ 
++	/* Check if the device already has been created */
++	if (of_node_check_flag(dp, OF_POPULATED))
++		return NULL;
++
++	op = kzalloc(sizeof(*op), GFP_KERNEL);
+ 	if (!op)
+ 		return NULL;
+ 
+-- 
+2.47.3
+

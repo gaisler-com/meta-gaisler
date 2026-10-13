@@ -1,0 +1,641 @@
+From df62453563f434d1f74fb47f77f8350eb2737f5d Mon Sep 17 00:00:00 2001
+From: Ludwig Rydberg <ludwig.rydberg@gaisler.com>
+Date: Fri, 13 Sep 2024 14:52:49 +0200
+Subject: [PATCH 068/204] clocksource: Add GPTIMER timer driver
+
+A GPTIMER (General Purpose Timer Unit) provides a common prescaler and
+decrementing (32-bit) timers. The prescaler is clocked by the system
+clock and is decremented on each clock cycle. When the prescaler
+underflows, it is reloaded from the prescaler reload register and a
+timer tick is generated. The units are capable of asserting interrupt
+on timer underflow and can also have watchdog functionality.
+A GPTIMER core can implement up to 7 timers.
+
+The clock event devices are assigned a timer per CPU. When using a
+single GPTIMER core, it means that the timer unit must have at least
+num_possible_cpus() available timers and support separate interrupts for
+each timer (so each CPU can receive events separately).
+If the core does not implement enough timers or the core only have
+shared interrupts then the timer allocation needs to be spread among
+several GPTIMER cores.
+
+A timer can be used as clocksource, then a timer is configured as
+free-running and restarts automatically when the timer underflows.
+
+Signed-off-by: Ludwig Rydberg <ludwig.rydberg@gaisler.com>
+---
+ drivers/clocksource/Kconfig         |  11 +
+ drivers/clocksource/Makefile        |   1 +
+ drivers/clocksource/timer-gptimer.c | 558 ++++++++++++++++++++++++++++
+ include/linux/cpuhotplug.h          |   1 +
+ 4 files changed, 571 insertions(+)
+ create mode 100644 drivers/clocksource/timer-gptimer.c
+
+diff --git a/drivers/clocksource/Kconfig b/drivers/clocksource/Kconfig
+index 487c85259967..62703509dc19 100644
+--- a/drivers/clocksource/Kconfig
++++ b/drivers/clocksource/Kconfig
+@@ -763,4 +763,15 @@ config RALINK_TIMER
+ 	  Enables support for system tick counter present on
+ 	  Ralink SoCs RT3352 and MT7620.
+ 
++config GAISLER_GPTIMER_TIMER
++	bool "Frontgrade Gaisler GPTIMER timer driver"
++	depends on SPARC_LEON || COMPILE_TEST
++	depends on COMMON_CLK
++	select CLKSRC_MMIO
++	select TIMER_OF
++	help
++	  This option enables support for using GPTIMER(s) for clocksource
++	  and clockevent devices. In an SMP configuration, each CPU
++	  will reserve a subtimer of one or several GPTIMER cores.
++
+ endmenu
+diff --git a/drivers/clocksource/Makefile b/drivers/clocksource/Makefile
+index 43ef16a4efa6..a9965c6bb223 100644
+--- a/drivers/clocksource/Makefile
++++ b/drivers/clocksource/Makefile
+@@ -92,3 +92,4 @@ obj-$(CONFIG_GXP_TIMER)			+= timer-gxp.o
+ obj-$(CONFIG_CLKSRC_LOONGSON1_PWM)	+= timer-loongson1-pwm.o
+ obj-$(CONFIG_EP93XX_TIMER)		+= timer-ep93xx.o
+ obj-$(CONFIG_RALINK_TIMER)		+= timer-ralink.o
++obj-$(CONFIG_GAISLER_GPTIMER_TIMER)	+= timer-gptimer.o
+diff --git a/drivers/clocksource/timer-gptimer.c b/drivers/clocksource/timer-gptimer.c
+new file mode 100644
+index 000000000000..77f29ad1da6d
+--- /dev/null
++++ b/drivers/clocksource/timer-gptimer.c
+@@ -0,0 +1,558 @@
++// SPDX-License-Identifier: GPL-2.0
++/*
++ * 2024 (c) Frontgrade Gaisler AB
++ *
++ * This driver supports the use of a gptimer core as clocksource and
++ * clockevent (for os timer interrupt).
++ *
++ * Contributors:
++ * - Ludwig Rydberg <ludwig.rydberg@gaisler.com>
++ */
++#include <linux/interrupt.h>
++#include <linux/time.h>
++#include <linux/clockchips.h>
++#include <linux/clocksource.h>
++#include <linux/types.h>
++#include <linux/io.h>
++#include <linux/clk.h>
++#include <linux/err.h>
++#include <linux/irq.h>
++#include <linux/of_address.h>
++#include <linux/sched_clock.h>
++#include <linux/cpuhotplug.h>
++
++#include <asm/leon_amba.h>
++#include <asm/leon.h>
++
++#include "timer-of.h"
++
++#define GPTIMER_MAX_RLD (0xffffffff)
++
++struct gptimer_conf {
++	u32 offset;
++	u32 len;
++	u32 cpu_offset;
++	u32 cs_timer_idx;
++};
++
++static struct timer_of gptimer_cs_to = {
++	.flags = TIMER_OF_CLOCK,
++};
++
++static void __iomem *gptimer_cs_read_val __read_mostly;
++
++static inline u32 gptimer_read(u32 __iomem *reg)
++{
++	return ioread32be(reg);
++}
++
++static u64 notrace gptimer_read_sched_clock(void)
++{
++	return ~gptimer_read(gptimer_cs_read_val) & 0xffffffff;
++}
++
++static u64 gptimer_cs_read(struct clocksource *c)
++{
++	return ~(u64)gptimer_read(gptimer_cs_read_val) & c->mask;
++}
++
++static void gptimer_cs_start_timer(struct leon3_gptimerelem_regs_map *timer)
++{
++	unsigned long regval = 0;
++
++	/* Initialize the reload value to the maximum value */
++	iowrite32be(GPTIMER_MAX_RLD, &timer->rld);
++
++	/* Enable the timer in free-running mode. */
++	regval |= LEON3_GPTIMER_LD | LEON3_GPTIMER_RL | LEON3_GPTIMER_EN;
++	iowrite32be(regval, &timer->ctrl);
++}
++
++static void __init __iomem *gptimer_ioremap(struct device_node *node)
++{
++	struct amba_prom_registers *reg;
++	struct property *prop;
++	void __iomem *regs;
++
++	if (!node) {
++		pr_err("No device?\n");
++		return NULL;
++	}
++
++	prop = of_find_property(node, "reg", NULL);
++	if (!prop) {
++		pr_err("Missing \"reg\" property!\n");
++		return NULL;
++	}
++
++	reg = prop->value;
++
++	regs = ioremap(reg->phys_addr, reg->reg_size);
++
++	return regs;
++}
++
++/*
++ * Setup a GPTIMER based clocksource
++ */
++static int __init gptimer_cs_init_of(struct device_node *node)
++{
++	struct leon3_gptimer_regs_map __iomem *regs;
++	struct timer_of *to = &gptimer_cs_to;
++	int ret;
++	int ntimers;
++	u32 cs_timer_idx;
++
++	if (timer_of_base(to)) {
++		pr_err("There is already a GPTIMER clocksource registered.\n");
++		return -EEXIST;
++	}
++
++	ret = of_property_read_u32(node, "gaisler,cs-timer-idx", &cs_timer_idx);
++	if (ret) {
++		pr_err("Failed to get timer offset!\n");
++		return -EINVAL;
++	}
++
++	regs = gptimer_ioremap(node);
++	if (IS_ERR_OR_NULL(regs)) {
++		pr_err("Failed to map gptimer registers.\n");
++		return -EINVAL;
++	}
++
++	/* Verify that the GPTIMER core can handle the requested timer. */
++	ntimers = GPTIMER_CONFIG_NTIMERS(gptimer_read(&regs->config));
++
++	if (cs_timer_idx >= ntimers) {
++		pr_err("Failed to setup timer %d (%d timers available).\n",
++		       cs_timer_idx, ntimers);
++		ret = -EINVAL;
++		goto unmap;
++	}
++
++	/* Check that the timer can be represented in the internal structure. */
++	if (cs_timer_idx >= ARRAY_SIZE(regs->e)) {
++		pr_err("Invalid index (%d).\n", cs_timer_idx);
++		ret = -EINVAL;
++		goto unmap;
++	}
++
++	ret = timer_of_init(node, &gptimer_cs_to);
++	if (ret) {
++		pr_err("timer_of_init failed (%d).\n", ret);
++		goto unmap;
++	}
++
++	to->of_base.base = regs;
++
++	gptimer_cs_read_val = &regs->e[cs_timer_idx].val;
++	gptimer_cs_start_timer(&regs->e[cs_timer_idx]);
++
++	ret = clocksource_mmio_init(gptimer_cs_read_val, "gptimer_cs",
++				    timer_of_rate(to), 300, 32,
++				    gptimer_cs_read);
++
++	if (ret) {
++		pr_err("Failed to initialize GPTIMER clock source.\n");
++		goto timer_deinit;
++	}
++
++	sched_clock_register(gptimer_read_sched_clock, 32, timer_of_rate(to));
++
++	pr_info("%pOF: timer %d setup as clocksource.\n", node,
++		cs_timer_idx + 1);
++
++	return ret;
++
++timer_deinit:
++	timer_of_cleanup(to);
++	to->of_base.base = NULL;
++unmap:
++	iounmap(regs);
++	return ret;
++}
++
++struct gptimer_ce_private {
++	struct leon3_gptimer_regs_map __iomem *gptimer_base;
++};
++
++static int gptimer_ce_set_timer(unsigned long cycles,
++				struct clock_event_device *evt,
++				int is_periodic)
++{
++	struct timer_of *to = to_timer_of(evt);
++	struct leon3_gptimerelem_regs_map *timer = timer_of_base(to);
++	unsigned long regval;
++
++
++	regval = gptimer_read(&timer->ctrl);
++
++	iowrite32be(0, &timer->ctrl);
++	/*
++	 * Update the reload value and remove a tick to compensate for the extra
++	 * tick until the timer underflows (i.e timer will fire after one tick
++	 * if 0 is loaded).
++	 */
++	if (cycles > 0)
++		iowrite32be(cycles-1, &timer->rld);
++
++
++	/* Set up the ctrl register */
++	regval |= LEON3_GPTIMER_LD;
++	regval |= LEON3_GPTIMER_IRQEN;
++	regval |= LEON3_GPTIMER_EN;
++
++	if (is_periodic)
++		regval |= LEON3_GPTIMER_RL;
++	else
++		regval &= ~LEON3_GPTIMER_RL;
++
++	iowrite32be(regval, &timer->ctrl);
++
++	return 0;
++}
++
++static int gptimer_ce_set_next_event(unsigned long delta,
++				     struct clock_event_device *evt)
++{
++	return gptimer_ce_set_timer(delta, evt,
++			clockevent_state_periodic(evt));
++}
++
++static int gptimer_ce_set_periodic(struct clock_event_device *evt)
++{
++	return gptimer_ce_set_timer(timer_of_period(to_timer_of(evt)), evt,
++				    true);
++
++}
++
++static int gptimer_ce_set_state_oneshot(struct clock_event_device *evt)
++{
++	return gptimer_ce_set_timer(timer_of_period(to_timer_of(evt)), evt,
++				    false);
++}
++
++static int gptimer_ce_set_state_shutdown(struct clock_event_device *evt)
++{
++	struct timer_of *to = to_timer_of(evt);
++	struct leon3_gptimerelem_regs_map *timer = timer_of_base(to);
++	unsigned long regval;
++
++	/* Clear pending irq & enable bit. */
++	regval = gptimer_read(&timer->ctrl);
++	regval &= ~(LEON3_GPTIMER_IRQEN | LEON3_GPTIMER_EN);
++
++	/* Disable the timer */
++	iowrite32be(regval, &timer->ctrl);
++
++	return 0;
++}
++
++static int gptimer_ce_tick_resume(struct clock_event_device *evt)
++{
++	struct timer_of *to = to_timer_of(evt);
++	struct leon3_gptimerelem_regs_map *timer = timer_of_base(to);
++	unsigned long regval;
++
++	/* Clear pending irq & enable bit. */
++	regval = gptimer_read(&timer->ctrl);
++	regval |= (LEON3_GPTIMER_IRQEN | LEON3_GPTIMER_EN);
++
++	/* Enable the timer */
++	iowrite32be(regval, &timer->ctrl);
++
++	return 0;
++}
++
++
++static irqreturn_t gptimer_ce_irq_handler(int irq, void *dev_id)
++{
++	struct clock_event_device *evt = dev_id;
++	struct timer_of *to = to_timer_of(evt);
++	struct leon3_gptimerelem_regs_map *timer = timer_of_base(to);
++	unsigned long regval;
++
++	/* Clear pending interrupt by setting the IP bit. */
++	regval = gptimer_read(&timer->ctrl);
++	regval |= LEON3_GPTIMER_CTRL_PENDING;
++	iowrite32be(regval, &timer->ctrl);
++
++	evt->event_handler(evt);
++
++	return IRQ_HANDLED;
++}
++
++static DEFINE_PER_CPU(struct timer_of, gptimer_ce_to) = {
++	.flags				= TIMER_OF_CLOCK,
++	.clkevt = {
++		.name                   = "gptimer_ce",
++		.features               = CLOCK_EVT_FEAT_ONESHOT |
++					  CLOCK_EVT_FEAT_PERIODIC,
++		.rating                 = 300,
++		.set_next_event         = gptimer_ce_set_next_event,
++		.set_state_periodic     = gptimer_ce_set_periodic,
++		.set_state_oneshot      = gptimer_ce_set_state_oneshot,
++		.set_state_shutdown     = gptimer_ce_set_state_shutdown,
++		.tick_resume		= gptimer_ce_tick_resume,
++	},
++};
++
++static int gptimer_ce_starting_cpu(unsigned int cpu)
++{
++	struct timer_of *to;
++	int ret;
++
++	to = per_cpu_ptr(&gptimer_ce_to, cpu);
++	if (timer_of_irq(to) <= 0) {
++		pr_err("Timer has not been setup properly for CPU%d.\n", cpu);
++		return -EIO;
++	}
++	/* Enable timer & interrupt */
++	ret = irq_force_affinity(timer_of_irq(to), cpumask_of(cpu));
++	if (ret)
++		pr_warn("Failed to set irq affinity. irq: %d, CPU%d\n",
++			timer_of_irq(to), cpu);
++
++	enable_irq(timer_of_irq(to));
++
++	/* Register clock event device */
++	clockevents_config_and_register(&to->clkevt, timer_of_rate(to),
++					1, 0xffffffff);
++
++	return 0;
++}
++
++static int __init gptimer_irq_of_parse_and_map(struct device_node *node,
++					       int index)
++{
++	int irq;
++	int ret;
++
++	/*
++	 * The platform drivers have not been created at this point,
++	 * hence there exist no mapping between the device_node and its
++	 * interrupts. Overcome this by explicitly build the device irq.
++	 */
++	ret = of_property_read_u32_index(node, "interrupts", index, &irq);
++	if (ret)
++		return -EINVAL;
++
++	return leon_build_device_irq(irq, handle_simple_irq, "edge", 0);
++}
++
++/*
++ * Initializes the necessary fields of timer_of and the clock event device for
++ * the specified CPU.
++ */
++static int __init gptimer_ce_timer_init(int cpu, struct device_node *node,
++				    int timer_idx, void __iomem *gptimer_base)
++{
++	struct timer_of *to = per_cpu_ptr(&gptimer_ce_to, cpu);
++	struct leon3_gptimerelem_regs_map *timer;
++	struct gptimer_ce_private *priv;
++	unsigned long regval;
++	int ret;
++
++	/* Check if a timer has already been setup for this CPU */
++	if (timer_of_base(to)) {
++		pr_err("Timer has already been setup.\n");
++		return -EEXIST;
++	}
++
++	/* Initialize timer_of (i.e clocks) */
++	ret = timer_of_init(node, to);
++	if (ret) {
++		pr_err("timer_of_init failed.\n");
++		return ret;
++	}
++
++	/* Setup private data */
++	to->private_data = kzalloc(sizeof(struct gptimer_ce_private),
++				   GFP_KERNEL);
++	if (!to->private_data)
++		return -ENOMEM;
++
++	priv = to->private_data;
++	priv->gptimer_base = gptimer_base;
++
++	/* Setup IRQ */
++	to->of_irq.irq = gptimer_irq_of_parse_and_map(node, timer_idx);
++	if (timer_of_irq(to) <= 0) {
++		pr_err("Failed to map irq.\n");
++		return -EINVAL;
++	}
++
++	to->of_irq.handler = gptimer_ce_irq_handler;
++	to->of_irq.flags = IRQF_TIMER;
++
++	ret = request_irq(timer_of_irq(to), to->of_irq.handler, to->of_irq.flags,
++			  to->clkevt.name, &to->clkevt);
++	if (ret) {
++		pr_err("Failed to request irq for CPU%d: %d\n", cpu, ret);
++		return ret;
++	}
++	to->clkevt.irq = timer_of_irq(to);
++
++	/* Setup the CPU mask so the clock event device is pinned to CPU */
++	to->clkevt.cpumask = cpumask_of(cpu);
++
++	/* Setup base so timer_of_base returns the regmap of the subtimer */
++	to->of_base.base = &priv->gptimer_base->e[timer_idx];
++
++	/* Disable timer & interrupt */
++	to->clkevt.set_state_shutdown(&to->clkevt);
++	disable_irq(timer_of_irq(to));
++
++	/* Clear the timer's pending interrupt bit */
++	timer = timer_of_base(to);
++	regval = gptimer_read(&timer->ctrl);
++
++	if (LEON3_GPTIMER_CTRL_ISPENDING(regval)) {
++		regval |= LEON3_GPTIMER_CTRL_PENDING;
++		iowrite32be(regval, &timer->ctrl);
++	}
++
++	return ret;
++}
++
++static void __init gptimer_ce_timer_cleanup(int cpu, struct device_node *node)
++{
++	struct timer_of *to = per_cpu_ptr(&gptimer_ce_to, cpu);
++
++	if (timer_of_irq(to) > 0)
++		free_irq(timer_of_irq(to), &to->clkevt);
++
++	if (!IS_ERR_OR_NULL(to->of_clk.clk))
++		timer_of_cleanup(to);
++
++	kfree(to->private_data);
++	to->private_data = NULL;
++	to->of_base.base = NULL;
++	to->of_irq.irq = 0;
++}
++
++static int __init gptimer_ce_init_of(struct device_node *node)
++{
++	static int init_count;
++	struct leon3_gptimer_regs_map __iomem *base;
++	struct gptimer_conf conf;
++	int cpu;
++	u32 timer_idx;
++	u32 ntimers;
++	unsigned long regval;
++	int ret;
++	int i;
++
++	ret = of_property_read_u32(node, "gaisler,timer-offset", &conf.offset);
++	if (ret) {
++		pr_err("Failed to get timer offset!\n");
++		return -EINVAL;
++	}
++
++	ret = of_property_read_u32(node, "gaisler,timer-len", &conf.len);
++	if (ret) {
++		pr_err("Failed to get timer offset!\n");
++		return -EINVAL;
++	}
++
++	if (!conf.len || conf.len > num_possible_cpus()) {
++		pr_err("Invalid number of timers: %d!\n", conf.len);
++		return -EINVAL;
++	}
++
++	ret = of_property_read_u32(node, "gaisler,cpu-offset",
++				   &conf.cpu_offset);
++	if (ret) {
++		pr_err("Failed to get timer offset!\n");
++		return -EINVAL;
++	}
++
++	cpu = conf.cpu_offset;
++	timer_idx = conf.offset;
++	ntimers = conf.len;
++
++	/*
++	 * One sub-timer will be setup per CPU so all CPU's within the range
++	 * (cpu_offset to (cpu_offset + ntimers - 1) must all be a possible
++	 * (i.e. populatable) CPU. Check that the range is valid:
++	 */
++	for (i = 0; i < ntimers; i++, cpu++) {
++		if (!cpu_possible(cpu)) {
++			pr_err("Failed to setup timer, CPU%d invalid.\n", cpu);
++			return -EINVAL;
++		}
++	}
++
++	base = gptimer_ioremap(node);
++	if (IS_ERR_OR_NULL(base)) {
++		pr_err("Failed to map gptimer registers.\n");
++		return -EINVAL;
++	}
++
++	/*
++	 * Check that the GPTIMER implements enough timers and supports separate
++	 * IRQs (if more than one cpu is to be setup on the same timer unit)
++	 */
++	regval = gptimer_read(&base->config);
++	if (GPTIMER_CONFIG_NTIMERS(regval) < (timer_idx + ntimers)) {
++		pr_err("Not enough timers. timers: %lu, idx: %d, len: %d\n",
++		       GPTIMER_CONFIG_NTIMERS(regval), timer_idx, ntimers);
++		ret = -EINVAL;
++		goto unmap;
++	} else if (!GPTIMER_CONFIG_ISSEP(regval) && ntimers > 1) {
++		pr_err("GPTIMER does not support separate interrupts.\n");
++		ret = -EINVAL;
++		goto unmap;
++	}
++
++	/* Initialize a subtimer for each CPU that should be setup. */
++	cpu = conf.cpu_offset;
++	for (i = 0; i < ntimers; i++, timer_idx++, cpu++) {
++		ret = gptimer_ce_timer_init(cpu, node, timer_idx, base);
++		if (ret) {
++			pr_err("Failed to setup timer for CPU%d.\n", cpu);
++			goto cleanup;
++		}
++		pr_info("%pOF: timer %d allocated to CPU%d for clockevents.\n",
++			node, timer_idx + 1, cpu);
++	}
++
++	/* Only setup the hotplug hooks once */
++	if (!init_count) {
++		init_count = 1;
++		ret = cpuhp_setup_state(CPUHP_AP_SPARC_TIMER_STARTING,
++					"clockevents/sparc/timer:starting",
++					gptimer_ce_starting_cpu, NULL);
++
++		if (ret) {
++			pr_err("Failed to setup hotplug state: %d\n", ret);
++			goto cleanup;
++		}
++	}
++
++	return ret;
++
++cleanup:
++	cpu = conf.cpu_offset;
++	for (i = 0; i < ntimers; i++, cpu++)
++		gptimer_ce_timer_cleanup(cpu, node);
++unmap:
++	iounmap(base);
++
++	return ret;
++}
++
++static int __init gptimer_init_of(struct device_node *node)
++{
++	int ret;
++
++	ret = gptimer_ce_init_of(node);
++	if (ret)
++		return ret;
++
++	return gptimer_cs_init_of(node);
++}
++
++TIMER_OF_DECLARE(gptimer, "gaisler,gptimer-timer", gptimer_init_of);
++TIMER_OF_DECLARE(gptimer_cs, "gaisler,gptimer-timer-cs", gptimer_cs_init_of);
++TIMER_OF_DECLARE(gptimer_ce, "gaisler,gptimer-timer-ce", gptimer_ce_init_of);
+diff --git a/include/linux/cpuhotplug.h b/include/linux/cpuhotplug.h
+index a04b73c40173..88e9c4fbc323 100644
+--- a/include/linux/cpuhotplug.h
++++ b/include/linux/cpuhotplug.h
+@@ -179,6 +179,7 @@ enum cpuhp_state {
+ 	CPUHP_AP_CSKY_TIMER_STARTING,
+ 	CPUHP_AP_TI_GP_TIMER_STARTING,
+ 	CPUHP_AP_HYPERV_TIMER_STARTING,
++	CPUHP_AP_SPARC_TIMER_STARTING,
+ 	/* Must be the last timer callback */
+ 	CPUHP_AP_DUMMY_TIMER_STARTING,
+ 	CPUHP_AP_ARM_XEN_STARTING,
+-- 
+2.47.3
+

@@ -1,0 +1,288 @@
+From 57b8b67344be42908404cca8d517b2364db955cf Mon Sep 17 00:00:00 2001
+From: Ludwig Rydberg <ludwig.rydberg@gaisler.com>
+Date: Wed, 29 Nov 2023 18:12:54 +0100
+Subject: [PATCH 040/204] sparc32: leon: Add early GPTIMER watchdog support
+
+The purpose of this driver is to serve the GPTIMER watchdog during
+early init until arch init is reached. After that its up to the
+watchdog subsys to take over the responsibility.
+
+On early init a timer is started and it keeps running until the arch
+init level is reached or timeout based on the maximum timeout set by
+SPARC_LEON_EARLY_WDT_TIMEOUT.
+
+The time consuming tasks that it will handle is mainly related to memory
+initialization (especially if deferred struct page initialization is
+used) and starting CPUs when SMP is enabled.
+
+In the GR740 SoC there is a PLL hardware watchdog connected to the
+GPTIMER watchdog with a fixed timeout of 2s. This time is too short
+depending on the SW configuration and/or HW configuration, e.g
+CPU frequency, memory size.
+
+Boot timeline:
+    |------------------------------------------------------------->
+    |          |<-------ping watchdog------>| watchdog_dev ready
+    |          |                            |
+  Start   early_initcall            subsys_initcall_sync
+
+Signed-off-by: Ludwig Rydberg <ludwig.rydberg@gaisler.com>
+---
+ arch/sparc/Kconfig                         |  25 +++
+ arch/sparc/kernel/Makefile                 |   1 +
+ arch/sparc/kernel/leon_early_gptimer_wdt.c | 198 +++++++++++++++++++++
+ 3 files changed, 224 insertions(+)
+ create mode 100644 arch/sparc/kernel/leon_early_gptimer_wdt.c
+
+diff --git a/arch/sparc/Kconfig b/arch/sparc/Kconfig
+index 040c5c9fe24c..b0a2f9d12c4d 100644
+--- a/arch/sparc/Kconfig
++++ b/arch/sparc/Kconfig
+@@ -450,6 +450,31 @@ config SPARC_LEON_CAS
+ 	  If you say Y here the kernel will use the CASA instruction. Enable
+ 	  this only if the LEON processor has hardware support for it.
+ 
++config SPARC_LEON_EARLY_GPTIMER_WDT
++	bool "Enable early GPTIMER watchdog timer"
++	default n
++	help
++	  This driver pings the GPTIMER watchdog from early_initcall up
++	  until arch_initcall is reached.
++
++	  The watchdog subsystem is ready on subsys_initcall_sync.
++
++	  If you say yes here, the watchdog will be served until the watchdog
++	  core framework is ready (or it timeout)
++
++	  If in doubt, say N.
++
++config SPARC_LEON_EARLY_WDT_TIMEOUT
++	int "Timeout (in seconds) for the early watchdog timer."
++	depends on SPARC_LEON_EARLY_GPTIMER_WDT
++	default 15
++	help
++	  The max time the early watchdog timer will be enabled.
++	  The timeout value should be chosen to cover the time from
++	  early_initcall until the watchdog driver framework is ready.
++	  When it elapses the watchdog will not be pinged by the early
++	  watchdog driver anymore.
++
+ menu "U-Boot options"
+ 
+ config UBOOT_LOAD_ADDR
+diff --git a/arch/sparc/kernel/Makefile b/arch/sparc/kernel/Makefile
+index 58ea4ef9b622..1940a7848638 100644
+--- a/arch/sparc/kernel/Makefile
++++ b/arch/sparc/kernel/Makefile
+@@ -120,3 +120,4 @@ obj-$(CONFIG_SPARC64)	+= $(pc--y)
+ 
+ obj-$(CONFIG_UPROBES)	+= uprobes.o
+ obj-$(CONFIG_JUMP_LABEL) += jump_label.o
++obj-$(CONFIG_SPARC_LEON_EARLY_GPTIMER_WDT) += leon_early_gptimer_wdt.o
+diff --git a/arch/sparc/kernel/leon_early_gptimer_wdt.c b/arch/sparc/kernel/leon_early_gptimer_wdt.c
+new file mode 100644
+index 000000000000..e691918b8ebd
+--- /dev/null
++++ b/arch/sparc/kernel/leon_early_gptimer_wdt.c
+@@ -0,0 +1,198 @@
++// SPDX-License-Identifier: GPL-2.0+
++/*
++ * Early GPTIMER watchdog driver (wdt)
++ *
++ * 2023 (c) Frontgrade Gaisler AB
++ *
++ * Contributors:
++ * - Ludwig Rydberg <ludwig.rydberg@gaisler.com>
++ */
++#define pr_fmt(fmt) KBUILD_MODNAME ": " fmt
++
++#include <linux/kernel.h>
++#include <linux/io.h>
++#include <linux/of.h>
++#include <linux/hrtimer.h>
++#include <linux/slab.h>
++#include <linux/time.h>
++
++#include <asm/leon_amba.h>
++
++/* Default timeout */
++#define TIMEOUT_SEC CONFIG_SPARC_LEON_EARLY_WDT_TIMEOUT
++
++struct leon_early_gptimer_wdt {
++	struct hrtimer	timer;
++	void __iomem	*base;
++	void __iomem	*ctrl_reg; /* ctrl reg of the watchdog timer */
++	unsigned int	interval_ms;
++	unsigned int	restart_cnt;
++};
++
++static struct leon_early_gptimer_wdt *leon_early_gptimer_wdt;
++
++static inline void leon_early_gptimer_wdt_ping_watchdog(void __iomem *addr)
++{
++	u32 regval;
++
++	regval = ioread32be(addr);
++
++	/* Reload the counter by writing the load bit */
++	iowrite32be(regval | LEON3_GPTIMER_LD, addr);
++}
++
++static int leon_early_gptimer_wdt_parse_of(void __iomem **base,
++					   void __iomem **ctrl_reg,
++					   u32 *max_hw_timeout_ms)
++{
++	struct leon3_gptimer_regs_map *gptimer_regs;
++	struct device_node *np;
++	struct property *prop;
++	struct amba_prom_registers *regs;
++	int ret;
++	u32 idx;
++
++	ret = -ENODEV;
++
++	np = of_find_compatible_node(NULL, NULL, "gaisler,gptimer-wdt");
++	if (!np)
++		goto done;
++
++	if (of_property_read_u32(np, "gaisler,max-hw-timeout-ms",
++				 max_hw_timeout_ms) < 0)
++		goto read_done;
++
++	if (!np->parent)
++		goto read_done;
++
++	prop = of_find_property(np->parent, "reg", NULL);
++	if (!prop)
++		goto read_done;
++
++	regs = prop->value;
++	if (regs->reg_size < sizeof(*gptimer_regs))
++		goto read_done;
++
++	/* Explicitly map as the device resource is not available this early */
++	*base = ioremap(regs->phys_addr, regs->reg_size);
++	if (IS_ERR(*base)) {
++		ret = PTR_ERR(*base);
++		goto read_done;
++	}
++
++	gptimer_regs = *base;
++
++	/* Get the index of the last timer which is the watchdog timer */
++	idx = ioread32be(&gptimer_regs->config)	& LEON3_GPTIMER_TIMERS;
++	if (idx > ARRAY_SIZE(gptimer_regs->e)) {
++		ret = -ENODEV;
++		iounmap(*base);
++		goto read_done;
++	}
++
++	*ctrl_reg = &gptimer_regs->e[idx - 1].ctrl;
++
++	ret = 0;
++
++read_done:
++	of_node_put(np);
++done:
++	return ret;
++}
++
++static enum hrtimer_restart leon_early_gptimer_wdt_callback(struct hrtimer *data)
++{
++	enum hrtimer_restart action;
++	struct leon_early_gptimer_wdt *wdev;
++
++	wdev = container_of(data, struct leon_early_gptimer_wdt, timer);
++	if (wdev->restart_cnt > 0) {
++		action = HRTIMER_RESTART;
++		hrtimer_add_expires_ns(&wdev->timer,
++				       (u64)wdev->interval_ms * NSEC_PER_MSEC);
++		leon_early_gptimer_wdt_ping_watchdog(leon_early_gptimer_wdt->ctrl_reg);
++		wdev->restart_cnt--;
++	} else {
++		action = HRTIMER_NORESTART;
++		pr_err("No more timer restarts left, giving up...\n");
++	}
++	return action;
++}
++
++static int leon_early_gptimer_wdt_early_timer_start(void)
++{
++	void __iomem *base;
++	void __iomem *ctrl_reg;
++	u32 max_hw_timeout_ms;
++	int ret;
++
++	ret = leon_early_gptimer_wdt_parse_of(&base, &ctrl_reg, &max_hw_timeout_ms);
++	if (ret < 0)
++		return ret;
++
++	if (max_hw_timeout_ms == 0) {
++		pr_err("max_hw_timeout_ms is zero!\n");
++		ret = -EINVAL;
++		goto err_unmap;
++	}
++
++	leon_early_gptimer_wdt = kzalloc(sizeof(*leon_early_gptimer_wdt),
++					 GFP_KERNEL);
++	if (!leon_early_gptimer_wdt) {
++		ret = -ENOMEM;
++		goto err_unmap;
++	}
++
++	leon_early_gptimer_wdt->interval_ms = max_hw_timeout_ms / 2;
++	leon_early_gptimer_wdt->restart_cnt =
++		(TIMEOUT_SEC * 1000) / leon_early_gptimer_wdt->interval_ms;
++	leon_early_gptimer_wdt->ctrl_reg = ctrl_reg;
++	leon_early_gptimer_wdt->base = base;
++
++	/* Setup timer */
++	hrtimer_init(&leon_early_gptimer_wdt->timer, CLOCK_MONOTONIC,
++		     HRTIMER_MODE_REL);
++	leon_early_gptimer_wdt->timer.function = leon_early_gptimer_wdt_callback;
++
++	/* Ping the watchdog and activate timer */
++	leon_early_gptimer_wdt_ping_watchdog(leon_early_gptimer_wdt->ctrl_reg);
++	hrtimer_start(&leon_early_gptimer_wdt->timer,
++		      ms_to_ktime(leon_early_gptimer_wdt->interval_ms),
++		      HRTIMER_MODE_REL);
++
++	pr_info("Early GPTIMER Watchdog is now enabled.");
++
++	return 0;
++
++err_unmap:
++	iounmap(base);
++	return ret;
++}
++
++static int leon_early_gptimer_wdt_early_timer_stop(void)
++{
++	if (leon_early_gptimer_wdt) {
++		/* Stop (and/or wait for handler to finish) hrtimer */
++		hrtimer_cancel(&leon_early_gptimer_wdt->timer);
++		/* We are still running - One last ping before exiting. */
++		leon_early_gptimer_wdt_ping_watchdog(leon_early_gptimer_wdt->ctrl_reg);
++		/* Cleanup */
++		iounmap(leon_early_gptimer_wdt->base);
++		kfree(leon_early_gptimer_wdt);
++		pr_info("Early GPTIMER Watchdog is now disabled.\n");
++	}
++	return 0;
++}
++
++static int __init leon_early_gptimer_wdt_early_init(void)
++{
++	return leon_early_gptimer_wdt_early_timer_start();
++}
++
++static int __init leon_early_gptimer_wdt_arch_init(void)
++{
++	return leon_early_gptimer_wdt_early_timer_stop();
++}
++
++early_initcall(leon_early_gptimer_wdt_early_init);
++arch_initcall(leon_early_gptimer_wdt_arch_init);
+-- 
+2.47.3
+

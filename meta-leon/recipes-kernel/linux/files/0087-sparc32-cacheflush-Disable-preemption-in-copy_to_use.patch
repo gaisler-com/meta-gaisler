@@ -1,0 +1,43 @@
+From ff94bd6ab8f9b8143a2813fd424f923759084765 Mon Sep 17 00:00:00 2001
+From: Ludwig Rydberg <ludwig.rydberg@gaisler.com>
+Date: Fri, 25 Apr 2025 14:10:45 +0200
+Subject: [PATCH 087/204] sparc32: cacheflush: Disable preemption in
+ copy_to_user_page
+
+Disable preemption to ensure coherence between cache and main memory.
+
+Co-developed-by: Merlin Kooshmanian <mkoosh.dev@gmail.com>
+Signed-off-by: Ludwig Rydberg <ludwig.rydberg@gaisler.com>
+---
+ arch/sparc/include/asm/cacheflush_32.h | 10 ++++++++++
+ 1 file changed, 10 insertions(+)
+
+diff --git a/arch/sparc/include/asm/cacheflush_32.h b/arch/sparc/include/asm/cacheflush_32.h
+index 9fee0ccfccb8..a4529e599c5f 100644
+--- a/arch/sparc/include/asm/cacheflush_32.h
++++ b/arch/sparc/include/asm/cacheflush_32.h
+@@ -17,11 +17,21 @@
+ 	sparc32_cachetlb_ops->cache_page(vma, addr)
+ #define flush_icache_range(start, end)		do { } while (0)
+ 
++#ifdef CONFIG_SMP
+ #define copy_to_user_page(vma, page, vaddr, dst, src, len) \
+ 	do {							\
++		preempt_disable(); \
+ 		flush_cache_page(vma, vaddr, page_to_pfn(page));\
+ 		memcpy(dst, src, len);				\
++		preempt_enable(); \
+ 	} while (0)
++#else
++#define copy_to_user_page(vma, page, vaddr, dst, src, len) \
++	do {							\
++		flush_cache_page(vma, vaddr, page_to_pfn(page));\
++		memcpy(dst, src, len);				\
++	} while (0)
++#endif
+ #define copy_from_user_page(vma, page, vaddr, dst, src, len) \
+ 	do {							\
+ 		flush_cache_page(vma, vaddr, page_to_pfn(page));\
+-- 
+2.47.3
+

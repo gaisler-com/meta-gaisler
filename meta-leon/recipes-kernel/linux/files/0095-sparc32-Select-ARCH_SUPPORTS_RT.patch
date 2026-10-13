@@ -1,0 +1,25 @@
+From 9aed1fffac38b6f10ae369900e16cee7e64320f9 Mon Sep 17 00:00:00 2001
+From: Ludwig Rydberg <ludwig.rydberg@gaisler.com>
+Date: Thu, 5 Dec 2024 13:21:44 +0100
+Subject: [PATCH 095/204] sparc32: Select ARCH_SUPPORTS_RT
+
+Signed-off-by: Ludwig Rydberg <ludwig.rydberg@gaisler.com>
+---
+ arch/sparc/Kconfig | 1 +
+ 1 file changed, 1 insertion(+)
+
+diff --git a/arch/sparc/Kconfig b/arch/sparc/Kconfig
+index 12173a5e5a0e..b30d38f28092 100644
+--- a/arch/sparc/Kconfig
++++ b/arch/sparc/Kconfig
+@@ -71,6 +71,7 @@ config SPARC32
+ 	select HAVE_FUNCTION_TRACER
+ 	select HAVE_FTRACE_MCOUNT_RECORD if HAVE_DYNAMIC_FTRACE
+ 	select HAVE_DYNAMIC_FTRACE if SPARC_LEON_CAS
++	select ARCH_SUPPORTS_RT
+ 
+ config SPARC64
+ 	def_bool 64BIT
+-- 
+2.47.3
+

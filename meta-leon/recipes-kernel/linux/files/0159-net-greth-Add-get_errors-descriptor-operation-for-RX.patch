@@ -1,0 +1,157 @@
+From 5785c89411dfa4187168f9a9c6be2e3756c50aeb Mon Sep 17 00:00:00 2001
+From: Ludwig Rydberg <ludwig.rydberg@gaisler.com>
+Date: Tue, 9 Dec 2025 19:07:30 +0100
+Subject: [PATCH 159/204] net: greth: Add get_errors() descriptor operation for
+ RX
+
+Let the common code use the get_errors() of the hwif when checking
+if a rx buffer descriptor reported any errors during reception.
+
+Signed-off-by: Ludwig Rydberg <ludwig.rydberg@gaisler.com>
+---
+ drivers/net/ethernet/aeroflex/greth_gbit.c | 18 ++++++++++++++++
+ drivers/net/ethernet/aeroflex/greth_hw.h   | 10 +++++++++
+ drivers/net/ethernet/aeroflex/greth_main.c | 25 +++++++++++-----------
+ 3 files changed, 41 insertions(+), 12 deletions(-)
+
+diff --git a/drivers/net/ethernet/aeroflex/greth_gbit.c b/drivers/net/ethernet/aeroflex/greth_gbit.c
+index aef0f48ca855..8a38634ff3c1 100644
+--- a/drivers/net/ethernet/aeroflex/greth_gbit.c
++++ b/drivers/net/ethernet/aeroflex/greth_gbit.c
+@@ -135,6 +135,23 @@ static bool greth_gbit_txbd_get_errors(struct greth_hw *self, u32 status,
+ 	return true;
+ }
+ 
++static bool greth_gbit_rxbd_get_errors(struct greth_hw *self, u32 status,
++				       struct greth_hw_rxbd_errors *errors)
++{
++	if ((status & GRETH_RXBD_STATUS) == 0)
++		return false;
++
++	errors->ft = !!(status & GRETH_RXBD_ERR_FT);
++	errors->ae = !!(status & GRETH_RXBD_ERR_AE);
++	errors->le = !!(status & GRETH_RXBD_ERR_LE);
++	errors->oe = !!(status & GRETH_RXBD_ERR_OE);
++
++	if (self->hw_caps.gbit_mac)
++		errors->crc = !!(status & GRETH_RXBD_ERR_CRC);
++
++	return true;
++}
++
+ static const struct greth_hwif greth_gbit_hwif = {
+ 	.hw_caps_init = greth_gbit_hw_caps_init,
+ 	.hw_cfg = {
+@@ -160,6 +177,7 @@ static const struct greth_hwif greth_gbit_hwif = {
+ 		.clear = greth_gbit_clear,
+ 		.get_pkt_len = greth_gbit_get_pkt_len,
+ 		.is_hw_checksummed = greth_gbit_rxbd_is_hw_checksummed,
++		.get_errors = greth_gbit_rxbd_get_errors,
+ 	},
+ };
+ 
+diff --git a/drivers/net/ethernet/aeroflex/greth_hw.h b/drivers/net/ethernet/aeroflex/greth_hw.h
+index cf643179993e..e8402dc0b492 100644
+--- a/drivers/net/ethernet/aeroflex/greth_hw.h
++++ b/drivers/net/ethernet/aeroflex/greth_hw.h
+@@ -22,6 +22,14 @@ struct greth_hw_txbd_errors {
+ 	bool lc;
+ };
+ 
++struct greth_hw_rxbd_errors {
++	bool ft;
++	bool ae;
++	bool oe;
++	bool crc;
++	bool le;
++};
++
+ #define GRETH_COMMON_BD_OPS \
+ 	void (*set_bd_base)(struct greth_hw *self, dma_addr_t addr);           \
+ 	u32 (*get_status)(struct greth_hw *self, void *desc);                  \
+@@ -41,6 +49,8 @@ struct greth_txbd_ops {
+ struct greth_rxbd_ops {
+ 	GRETH_COMMON_BD_OPS;
+ 	bool (*is_hw_checksummed)(struct greth_hw *self, u32 status);
++	bool (*get_errors)(struct greth_hw *self, u32 status,
++			   struct greth_hw_rxbd_errors *errors);
+ };
+ 
+ struct greth_hwif {
+diff --git a/drivers/net/ethernet/aeroflex/greth_main.c b/drivers/net/ethernet/aeroflex/greth_main.c
+index fd0e9d71df98..85476cc90913 100644
+--- a/drivers/net/ethernet/aeroflex/greth_main.c
++++ b/drivers/net/ethernet/aeroflex/greth_main.c
+@@ -753,6 +753,7 @@ static void greth_clean_tx_gbit(struct net_device *dev)
+ 
+ static int greth_rx(struct net_device *dev, int limit)
+ {
++	struct greth_hw_rxbd_errors errors = {0};
+ 	struct greth_private *greth;
+ 	struct greth_bd *rx_bd_base;
+ 	struct greth_bd *bdp;
+@@ -778,20 +779,20 @@ static int greth_rx(struct net_device *dev, int limit)
+ 		bad = 0;
+ 
+ 		/* Check status for errors. */
+-		if (unlikely(status & GRETH_RXBD_STATUS)) {
+-			if (status & GRETH_RXBD_ERR_FT) {
++		if (unlikely(greth->hw.hwif->rxbd_ops.get_errors(&greth->hw, status, &errors))) {
++			if (errors.ft) {
+ 				dev->stats.rx_length_errors++;
+ 				bad = 1;
+ 			}
+-			if (status & (GRETH_RXBD_ERR_AE)) {
++			if (errors.ae) {
+ 				dev->stats.rx_frame_errors++;
+ 				bad = 1;
+ 			}
+-			if (status & GRETH_RXBD_ERR_OE) {
++			if (errors.oe) {
+ 				dev->stats.rx_fifo_errors++;
+ 				bad = 1;
+ 			}
+-			if (status & GRETH_RXBD_ERR_CRC) {
++			if (errors.crc) {
+ 				dev->stats.rx_crc_errors++;
+ 				bad = 1;
+ 			}
+@@ -854,6 +855,7 @@ static int greth_rx(struct net_device *dev, int limit)
+ static int greth_rx_gbit(struct net_device *dev, int limit)
+ {
+ 	const struct greth_rxbd_ops *rxbd_ops;
++	struct greth_hw_rxbd_errors errors = {0};
+ 	struct greth_bd *bdp, *rx_bd_base;
+ 	struct sk_buff *skb, *newskb;
+ 	struct greth_private *greth;
+@@ -878,21 +880,20 @@ static int greth_rx_gbit(struct net_device *dev, int limit)
+ 			break;
+ 
+ 		/* Check status for errors. */
+-		if (unlikely(status & GRETH_RXBD_STATUS)) {
+-
+-			if (status & GRETH_RXBD_ERR_FT) {
++		if (unlikely(rxbd_ops->get_errors(&greth->hw, status, &errors))) {
++			if (errors.ft) {
+ 				dev->stats.rx_length_errors++;
+ 				bad = 1;
+-			} else if (status & GRETH_RXBD_ERR_AE) {
++			} else if (errors.ae) {
+ 				dev->stats.rx_frame_errors++;
+ 				bad = 1;
+-			} else if (status & GRETH_RXBD_ERR_LE) {
++			} else if (errors.le) {
+ 				dev->stats.rx_length_errors++;
+ 				bad = 1;
+-			} else if (status & GRETH_RXBD_ERR_OE) {
++			} else if (errors.oe) {
+ 				dev->stats.rx_fifo_errors++;
+ 				bad = 1;
+-			} else if (status & GRETH_RXBD_ERR_CRC) {
++			} else if (errors.crc) {
+ 				dev->stats.rx_crc_errors++;
+ 				bad = 1;
+ 			}
+-- 
+2.47.3
+

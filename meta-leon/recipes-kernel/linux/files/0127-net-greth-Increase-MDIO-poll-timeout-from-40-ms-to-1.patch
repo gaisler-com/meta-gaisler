@@ -1,0 +1,30 @@
+From 58509236e7a80089411ae7166ac8c63cb2427e79 Mon Sep 17 00:00:00 2001
+From: Ludwig Rydberg <ludwig.rydberg@gaisler.com>
+Date: Tue, 25 Mar 2025 10:53:11 +0100
+Subject: [PATCH 127/204] net: greth: Increase MDIO poll timeout from 40 ms to
+ 100 ms
+
+Extending the timeout helps avoid premature failures when polling
+MDIO transactions on slower hardware or heavily loaded systems.
+
+Signed-off-by: Ludwig Rydberg <ludwig.rydberg@gaisler.com>
+---
+ drivers/net/ethernet/aeroflex/greth.c | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
+
+diff --git a/drivers/net/ethernet/aeroflex/greth.c b/drivers/net/ethernet/aeroflex/greth.c
+index 4d31eac047d9..76dcbcbeb6bb 100644
+--- a/drivers/net/ethernet/aeroflex/greth.c
++++ b/drivers/net/ethernet/aeroflex/greth.c
+@@ -1161,7 +1161,7 @@ static struct net_device_ops greth_netdev_ops = {
+ 
+ static inline int wait_for_mdio(struct greth_private *greth)
+ {
+-	unsigned long timeout = jiffies + 4*HZ/100;
++	const unsigned long timeout = jiffies + msecs_to_jiffies(100);
+ 	while (GRETH_REGLOAD(greth->regs->mdio) & GRETH_MII_BUSY) {
+ 		if (time_after(jiffies, timeout))
+ 			return 0;
+-- 
+2.47.3
+

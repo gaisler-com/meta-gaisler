@@ -1,0 +1,108 @@
+From e79386cf6c2dd042a2fedb9a4bcd75bf1dc9d09e Mon Sep 17 00:00:00 2001
+From: Ludwig Rydberg <ludwig.rydberg@gaisler.com>
+Date: Tue, 5 Dec 2023 10:11:02 +0100
+Subject: [PATCH 039/204] sparc32: Support deferred struct page init
+
+When CONFIG_DEFERRED_STRUCT_PAGE_INIT is enabled only the pages up to
+the first deferred pfn can be mapped. The rest will be handled later
+during deferred mem init.
+
+Signed-off-by: Ludwig Rydberg <ludwig.rydberg@gaisler.com>
+---
+ arch/sparc/Kconfig      |  1 +
+ arch/sparc/mm/init_32.c | 53 ++++++++++++++++++++++++++++++++++++++++-
+ 2 files changed, 53 insertions(+), 1 deletion(-)
+
+diff --git a/arch/sparc/Kconfig b/arch/sparc/Kconfig
+index b1adc8afcb43..040c5c9fe24c 100644
+--- a/arch/sparc/Kconfig
++++ b/arch/sparc/Kconfig
+@@ -66,6 +66,7 @@ config SPARC32
+ 	select LOCK_MM_AND_FIND_VMA
+ 	select OLD_SIGACTION
+ 	select ZONE_DMA
++	select ARCH_SUPPORTS_DEFERRED_STRUCT_PAGE_INIT
+ 
+ config SPARC64
+ 	def_bool 64BIT
+diff --git a/arch/sparc/mm/init_32.c b/arch/sparc/mm/init_32.c
+index 376c7c03fc13..e28b60b0d85b 100644
+--- a/arch/sparc/mm/init_32.c
++++ b/arch/sparc/mm/init_32.c
+@@ -248,6 +248,54 @@ static void map_high_region(unsigned long start_pfn, unsigned long end_pfn)
+ 			free_highmem_page(pfn_to_page(tmp));
+ }
+ 
++#ifdef CONFIG_DEFERRED_STRUCT_PAGE_INIT
++static void map_high_region_to_first_deferred_pfn(void)
++{
++	struct zone *zone;
++
++	for_each_populated_zone(zone) {
++		int nid;
++		pg_data_t *pgdat;
++		unsigned long start_pfn, end_pfn;
++
++		/* Find the highmem zone */
++		if (!is_highmem(zone))
++			continue;
++
++		start_pfn = zone->zone_start_pfn;
++		end_pfn = zone_end_pfn(zone);
++
++		nid = zone_to_nid(zone);
++		pgdat = NODE_DATA(nid);
++
++		/* Check if init is deferred. Then update end so only
++		 * start_pfn to first deferred pfn gets free'd now.
++		 */
++		if (pgdat->first_deferred_pfn != ULONG_MAX)
++			end_pfn = pgdat->first_deferred_pfn;
++
++		/* Sanity checks */
++		WARN_ON(end_pfn < start_pfn);
++		WARN_ON(end_pfn > pgdat_end_pfn(pgdat));
++
++		map_high_region(start_pfn, end_pfn);
++
++		if (pgdat->first_deferred_pfn != ULONG_MAX) {
++			/* We're done, the rest will be init/free'd later.
++			 * But we need to adjust the page counters
++			 * to include the unmanaged pages which otherwise is
++			 * handled by the call to free_highmem_page.
++			 */
++			unsigned long unmanaged_pages;
++
++			unmanaged_pages =
++				zone->present_pages - zone_managed_pages(zone);
++			totalram_pages_add(unmanaged_pages);
++		}
++	}
++}
++#endif
++
+ void __init mem_init(void)
+ {
+ 	int i;
+@@ -281,7 +329,9 @@ void __init mem_init(void)
+ 
+ 	high_memory = __va(max_low_pfn << PAGE_SHIFT);
+ 	memblock_free_all();
+-
++#ifdef CONFIG_DEFERRED_STRUCT_PAGE_INIT
++	map_high_region_to_first_deferred_pfn();
++#else
+ 	for (i = 0; sp_banks[i].num_bytes != 0; i++) {
+ 		unsigned long start_pfn = sp_banks[i].base_addr >> PAGE_SHIFT;
+ 		unsigned long end_pfn = (sp_banks[i].base_addr + sp_banks[i].num_bytes) >> PAGE_SHIFT;
+@@ -294,6 +344,7 @@ void __init mem_init(void)
+ 
+ 		map_high_region(start_pfn, end_pfn);
+ 	}
++#endif
+ }
+ 
+ void sparc_flush_page_to_ram(struct page *page)
+-- 
+2.47.3
+

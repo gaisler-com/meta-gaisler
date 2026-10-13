@@ -1,0 +1,25 @@
+From d313ea908116e60e8d38f7ba3682a8e2fbefb403 Mon Sep 17 00:00:00 2001
+From: Lucian Banu <banulucian@gmail.com>
+Date: Fri, 24 Oct 2025 19:12:34 +0300
+Subject: [PATCH] Align packed struct addr to 8 bytes on sparc arch.
+
+---
+ src/common/macros.h | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
+
+diff --git a/src/common/macros.h b/src/common/macros.h
+index 05232af..1a03294 100644
+--- a/src/common/macros.h
++++ b/src/common/macros.h
+@@ -74,7 +74,7 @@ void *zmalloc(size_t len)
+ #endif
+ 
+ #ifndef LTTNG_PACKED
+-#define LTTNG_PACKED __attribute__((__packed__))
++#define LTTNG_PACKED __attribute__((packed, aligned(8)))
+ #endif
+ 
+ #ifndef LTTNG_NO_SANITIZE_ADDRESS
+-- 
+2.43.0
+

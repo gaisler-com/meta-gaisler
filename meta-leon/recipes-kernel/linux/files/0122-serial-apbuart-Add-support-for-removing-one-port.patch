@@ -1,0 +1,56 @@
+From d055ac5fdd3096307c991ff7eb0b55fa12d8c0af Mon Sep 17 00:00:00 2001
+From: Ludwig Rydberg <ludwig.rydberg@gaisler.com>
+Date: Tue, 19 Nov 2024 08:25:10 +0100
+Subject: [PATCH 122/204] serial: apbuart: Add support for removing one port
+
+Make sure to remove the port when the driver unload a device.
+
+Signed-off-by: Ludwig Rydberg <ludwig.rydberg@gaisler.com>
+---
+ drivers/tty/serial/apbuart.c | 16 ++++++++++++++++
+ 1 file changed, 16 insertions(+)
+
+diff --git a/drivers/tty/serial/apbuart.c b/drivers/tty/serial/apbuart.c
+index a9cf5b692a09..e6fd6293b5ce 100644
+--- a/drivers/tty/serial/apbuart.c
++++ b/drivers/tty/serial/apbuart.c
+@@ -726,6 +726,7 @@ static int apbuart_probe(struct platform_device *op)
+ 		return dev_err_probe(&op->dev, PTR_ERR(clk),
+ 				     "failed to enable clk.\n");
+ 
++	dev_set_drvdata(&op->dev, port);
+ 	uart_add_one_port(&grlib_apbuart_driver, (struct uart_port *) port);
+ 
+ 	apbuart_flush_fifo((struct uart_port *) port);
+@@ -738,6 +739,20 @@ static int apbuart_probe(struct platform_device *op)
+ 	return 0;
+ }
+ 
++static void apbuart_remove(struct platform_device *pdev)
++{
++	struct device *dev = &pdev->dev;
++	struct uart_port *port = dev_get_drvdata(dev);
++
++	if (!port)
++		return;
++
++	uart_remove_one_port(&grlib_apbuart_driver, port);
++	dev_set_drvdata(dev, NULL);
++	port->mapbase = 0;
++	grlib_apbuart_nodes[port->line] = NULL;
++}
++
+ static const struct of_device_id apbuart_match[] = {
+ 	{
+ 	 .name = "GAISLER_APBUART",
+@@ -751,6 +766,7 @@ MODULE_DEVICE_TABLE(of, apbuart_match);
+ 
+ static struct platform_driver grlib_apbuart_of_driver = {
+ 	.probe = apbuart_probe,
++	.remove = apbuart_remove,
+ 	.driver = {
+ 		.name = "grlib-apbuart",
+ 		.of_match_table = apbuart_match,
+-- 
+2.47.3
+

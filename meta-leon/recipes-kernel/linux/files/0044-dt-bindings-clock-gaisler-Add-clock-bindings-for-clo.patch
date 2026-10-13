@@ -1,0 +1,88 @@
+From c33e6dbfbb49e95f9b135a7a3ade96889db6b5f1 Mon Sep 17 00:00:00 2001
+From: Ludwig Rydberg <ludwig.rydberg@gaisler.com>
+Date: Thu, 11 Jan 2024 12:03:25 +0100
+Subject: [PATCH 044/204] dt-bindings: clock: gaisler: Add clock bindings for
+ clock gating unit
+
+Add clock binding documentation for the generic clock gate unit (GRCG)
+found on various Frontgrade Gaisler platforms and IPs.
+
+Signed-off-by: Ludwig Rydberg <ludwig.rydberg@gaisler.com>
+---
+ .../bindings/clock/gaisler,grcg.yaml          | 64 +++++++++++++++++++
+ 1 file changed, 64 insertions(+)
+ create mode 100644 Documentation/devicetree/bindings/clock/gaisler,grcg.yaml
+
+diff --git a/Documentation/devicetree/bindings/clock/gaisler,grcg.yaml b/Documentation/devicetree/bindings/clock/gaisler,grcg.yaml
+new file mode 100644
+index 000000000000..02d4aa3575fe
+--- /dev/null
++++ b/Documentation/devicetree/bindings/clock/gaisler,grcg.yaml
+@@ -0,0 +1,64 @@
++# SPDX-License-Identifier: (GPL-2.0-only OR BSD-2-Clause)
++%YAML 1.2
++---
++$id: http://devicetree.org/schemas/clock/gaisler,grcg.yaml#
++$schema: http://devicetree.org/meta-schemas/core.yaml#
++
++title: Frontgrade Gaisler Clock Gating Unit
++
++description: |
++  The Frontgrade Gaisler Clock Gating Unit provides a mean to
++  save power by disabling the clock to unused functional blocks.
++
++properties:
++  "#clock-cells":
++    const: 1
++    description: |
++      This additional argument passed to that clock is the offset of
++      the bit controlling this particular gate in the register.
++
++  reg:
++    maxItems: 1
++
++  compatible:
++    const: gaisler,grcg
++
++  clock-output-names:
++    minItems: 1
++    maxItems: 32
++
++  clock-indices:
++    maxItems: 32
++    description: |
++      Clock indices as per common clock binding. If specified then
++      the number of items should match clock-output-names.
++
++  protected-clocks:
++    maxItems: 32
++    description:
++      Protected clock specifier list as per common clock binding.
++
++required:
++  - reg
++  - "#clock-cells"
++  - compatible
++  - clock-output-names
++
++additionalProperties: false
++
++# Example based on peripherals connected on the GR740 SoC.
++examples:
++  - |
++    GAISLER_CLKGATE@0,ffa04000 {
++        reg = <0xffa04000 0x100>;
++        #clock-cells = <1>;
++        compatible = "gaisler,grcg";
++        clock-output-names = "greth0", "greth1",
++                             "spwrouter", "grpci2",
++                             "gr1553b", "grcan",
++                             "l4stat", "apbuart0",
++                             "apbuart1", "spictrl",
++                             "ftmctrl";
++    };
++
++...
+-- 
+2.47.3
+

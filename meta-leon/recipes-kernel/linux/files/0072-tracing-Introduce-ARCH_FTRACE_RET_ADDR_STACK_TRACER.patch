@@ -1,0 +1,51 @@
+From 86c16d6092d8e079bd2e2ed4ae41e7f63f88b373 Mon Sep 17 00:00:00 2001
+From: Ludwig Rydberg <ludwig.rydberg@gaisler.com>
+Date: Mon, 9 Jun 2025 19:47:54 +0200
+Subject: [PATCH 072/204] tracing: Introduce ARCH_FTRACE_RET_ADDR_STACK_TRACER
+
+Let architectures override the return address offset to allow the stack
+tracer to find the callers ip in the stack_dump_trace list in case the
+offset differs from MCOUNT_INSN_SIZE.
+
+On SPARC for example, MCOUNT_INSN_SIZE is 4 bytes but the stack trace
+entries will contain the call site address, not the actual return
+address (which would be offset by 8 bytes), so to be able to find
+the call site address in the stack_dump_trace list the offset must be 0
+and not MCOUNT_INSN_SIZE.
+
+Signed-off-by: Ludwig Rydberg <ludwig.rydberg@gaisler.com>
+---
+ kernel/trace/trace_stack.c | 8 ++++++--
+ 1 file changed, 6 insertions(+), 2 deletions(-)
+
+diff --git a/kernel/trace/trace_stack.c b/kernel/trace/trace_stack.c
+index 7f9572a37333..1372f9902df2 100644
+--- a/kernel/trace/trace_stack.c
++++ b/kernel/trace/trace_stack.c
+@@ -283,9 +283,13 @@ static void check_stack(unsigned long ip, unsigned long *stack)
+ 	local_irq_restore(flags);
+ }
+ 
++#ifndef ARCH_FTRACE_RET_ADDR_STACK_TRACER
+ /* Some archs may not define MCOUNT_INSN_SIZE */
+ #ifndef MCOUNT_INSN_SIZE
+-# define MCOUNT_INSN_SIZE 0
++# define ARCH_FTRACE_RET_ADDR_STACK_TRACER 0
++#else
++# define ARCH_FTRACE_RET_ADDR_STACK_TRACER MCOUNT_INSN_SIZE
++#endif
+ #endif
+ 
+ static void
+@@ -305,7 +309,7 @@ stack_trace_call(unsigned long ip, unsigned long parent_ip,
+ 	if (!rcu_is_watching())
+ 		goto out;
+ 
+-	ip += MCOUNT_INSN_SIZE;
++	ip += ARCH_FTRACE_RET_ADDR_STACK_TRACER;
+ 
+ 	check_stack(ip, &stack);
+ 
+-- 
+2.47.3
+

@@ -1,0 +1,71 @@
+From 5302da64b467c60f775dcd232da9686e616907ea Mon Sep 17 00:00:00 2001
+From: Ludwig Rydberg <ludwig.rydberg@gaisler.com>
+Date: Sat, 14 Dec 2024 22:59:07 +0100
+Subject: [PATCH 096/204] sparc32: Add support for preempt lazy
+
+Include a check of TIF_NEED_RESCHED_LAZY before returning back to user
+space. Inspired by the handling in kernel/entry/common.c.
+
+Co-developed-by: Merlin Kooshmanian <mkoosh.dev@gmail.com>
+Signed-off-by: Ludwig Rydberg <ludwig.rydberg@gaisler.com>
+---
+ arch/sparc/Kconfig                      | 1 +
+ arch/sparc/include/asm/thread_info_32.h | 3 +++
+ arch/sparc/kernel/rtrap_32.S            | 4 ++--
+ 3 files changed, 6 insertions(+), 2 deletions(-)
+
+diff --git a/arch/sparc/Kconfig b/arch/sparc/Kconfig
+index b30d38f28092..114ef1092a6e 100644
+--- a/arch/sparc/Kconfig
++++ b/arch/sparc/Kconfig
+@@ -72,6 +72,7 @@ config SPARC32
+ 	select HAVE_FTRACE_MCOUNT_RECORD if HAVE_DYNAMIC_FTRACE
+ 	select HAVE_DYNAMIC_FTRACE if SPARC_LEON_CAS
+ 	select ARCH_SUPPORTS_RT
++	select ARCH_HAS_PREEMPT_LAZY
+ 
+ config SPARC64
+ 	def_bool 64BIT
+diff --git a/arch/sparc/include/asm/thread_info_32.h b/arch/sparc/include/asm/thread_info_32.h
+index 45b4955b253f..70c05d26efda 100644
+--- a/arch/sparc/include/asm/thread_info_32.h
++++ b/arch/sparc/include/asm/thread_info_32.h
+@@ -110,6 +110,7 @@ register struct thread_info *current_thread_info_reg asm("g6");
+ #define TIF_POLLING_NRFLAG	9	/* true if poll_idle() is polling
+ 					 * TIF_NEED_RESCHED */
+ #define TIF_MEMDIE		10	/* is terminating due to OOM killer */
++#define TIF_NEED_RESCHED_LAZY	11
+ 
+ /* as above, but as bit values */
+ #define _TIF_SYSCALL_TRACE	(1<<TIF_SYSCALL_TRACE)
+@@ -119,10 +120,12 @@ register struct thread_info *current_thread_info_reg asm("g6");
+ #define _TIF_NOTIFY_SIGNAL	(1<<TIF_NOTIFY_SIGNAL)
+ #define _TIF_USEDFPU		(1<<TIF_USEDFPU)
+ #define _TIF_POLLING_NRFLAG	(1<<TIF_POLLING_NRFLAG)
++#define _TIF_NEED_RESCHED_LAZY	(1<<TIF_NEED_RESCHED_LAZY)
+ 
+ #define _TIF_DO_NOTIFY_RESUME_MASK	(_TIF_NOTIFY_RESUME | \
+ 					 _TIF_SIGPENDING | _TIF_NOTIFY_SIGNAL)
+ 
++#define _TIF_NEED_RESCHED_MASK (_TIF_NEED_RESCHED | _TIF_NEED_RESCHED_LAZY)
+ #define is_32bit_task()	(1)
+ 
+ #endif /* __KERNEL__ */
+diff --git a/arch/sparc/kernel/rtrap_32.S b/arch/sparc/kernel/rtrap_32.S
+index 3a867de74447..4271f67f10d2 100644
+--- a/arch/sparc/kernel/rtrap_32.S
++++ b/arch/sparc/kernel/rtrap_32.S
+@@ -70,8 +70,8 @@ ret_trap_nmi:
+ 
+ 1:
+ 	ld	[%curptr + TI_FLAGS], %g2
+-	andcc	%g2, (_TIF_NEED_RESCHED), %g0
+-	be	signal_p
++	andcc	%g2, (_TIF_NEED_RESCHED_MASK), %g0
++	bz,a	signal_p
+ 	 nop
+ 
+ 	call	schedule
+-- 
+2.47.3
+
