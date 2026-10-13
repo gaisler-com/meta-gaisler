@@ -1,0 +1,5 @@
+header:
+  version: 14
+local_conf_header:
+  grlib_builtin: |
+    DISTRO_FEATURES:append = " grlib-builtin "

@@ -1,0 +1,9 @@
+header:
+  version: 14
+local_conf_header:
+  netconf: |
+    ETH_MODE = "static"
+    ETH_IP = "${ETH_IP:-10.10.12.56}"
+    ETH_NETMASK = "${ETH_NETMASK:-255.255.255.0}"
+    ETH_GATEWAY = "${ETH_GATEWAY:-10.10.12.1}"
+    DISTRO_FEATURES:append = " network-init network-config"

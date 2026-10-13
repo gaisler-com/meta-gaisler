@@ -1,0 +1,23 @@
+header:
+  version: 14
+
+# Install the GDB DejaGnu testsuite (meta-leon's gdb_%.bbappend).
+#
+# On the target:
+#   cd /usr/lib/gdb/ptest && ./run-ptest      # suites listed in gdb-suites.txt
+#   MY_GDB_TARGET=leon-remote ./run-ptest     # through gdbserver instead
+# Results go to gdb-results/; a re-run skips shards that already have output.
+# One suite by hand: cd gdb-*/gdb/testsuite && ./gdb-execute-test.sh gdb.base
+#
+# Repeats dev.yml's ptest enablement so it can be composed without it.
+local_conf_header:
+  gdb-ptest: |
+    DISTRO_FEATURES:append = " ptest"
+
+    # Scoped: an unscoped append also hits the bundled initramfs, whose recipe
+    # does PACKAGE_INSTALL:append = " ${IMAGE_INSTALL}", and the testsuite plus
+    # toolchain blow past INITRAMFS_MAXSIZE.
+    IMAGE_INSTALL:append:pn-gaisler-image-${GAISLER_TARGET} = " gdb gdbserver gdb-ptest"
+
+    # The suites run ./configure and compile test programs on the target.
+    IMAGE_FEATURES:append:pn-gaisler-image-${GAISLER_TARGET} = " tools-sdk"

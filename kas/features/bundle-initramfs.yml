@@ -1,0 +1,8 @@
+header:
+  version: 14
+local_conf_header:
+  initramfs-settings: |
+    # GAISLER_TARGET comes from the machine config, so this resolves to
+    # gaisler-image-noel-initramfs or gaisler-image-leon-initramfs.
+    INITRAMFS_IMAGE = "gaisler-image-${GAISLER_TARGET}-initramfs"
+    INITRAMFS_IMAGE_BUNDLE = "1"

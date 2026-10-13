@@ -1,0 +1,13 @@
+header:
+  version: 14
+local_conf_header:
+  dev-settings: |
+    IMAGE_FEATURES += "allow-empty-password allow-root-login empty-root-password post-install-logging"
+    IMAGE_FEATURES += "ssh-server-dropbear"
+    IMAGE_INSTALL:append = " gdbserver"
+
+    # gaisler.conf opts out of ptest; put it back. This only makes ptest
+    # packages buildable -- suites are installed on demand (e.g.
+    # features/gdb-ptest.yml), as ptest-pkgs would pull in every suite in the
+    # system.
+    DISTRO_FEATURES:append = " ptest"

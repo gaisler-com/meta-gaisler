@@ -1,0 +1,40 @@
+header:
+  version: 14
+distro: gaisler
+
+repos:
+  openembedded-core:
+    url: https://git.openembedded.org/openembedded-core
+    branch: wrynose
+    commit: ef022bf82d79015802309d14c28b13373ebe53f5
+    layers:
+      meta:
+
+  meta-openembedded:
+    url: https://git.openembedded.org/meta-openembedded
+    branch: wrynose
+    layers:
+      meta-oe:
+      meta-networking:
+      meta-python:
+
+  bitbake:
+    url: https://git.openembedded.org/bitbake
+    branch: "2.18"
+    commit: 0ad6c1c34a5e07a5f8dd66ab248c1e7b37b69fa9
+    layers:
+      .: excluded
+
+  # This repository. It holds the common layer and both BSP layers; the
+  # machine configs below add their own BSP layer to this same entry.
+  meta-gaisler:
+    layers:
+      meta-gaisler-core:
+bblayers_conf_header:
+  standard: |
+    LCONF_VERSION = "7"
+    BBPATH = "${TOPDIR}"
+    BBFILES ?= ""
+local_conf_header:
+  version-settings: |
+    CONF_VERSION = "2"

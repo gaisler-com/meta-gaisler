@@ -1,0 +1,5 @@
+header:
+  version: 14
+  includes:
+    - kas/machine/leon-core.yml
+machine: leon-gr740

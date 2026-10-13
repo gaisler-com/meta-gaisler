@@ -1,0 +1,25 @@
+header:
+  version: 14
+
+# Build the kernel from a local, already-patched tree instead of fetching
+# upstream and applying the layer's patch series. KERNEL_LINUX_VERSION must
+# match the tree, since it sets PV.
+
+env:
+  KERNEL_RECIPE: "linux-noel"
+  KERNEL_REPO: "/opt/leon-linux"
+  KERNEL_BRANCH: "master"
+  KERNEL_LINUX_VERSION: "6.17.0"
+  # The recipe's non-patch SRC_URI entries, which the replacement below drops.
+  KERNEL_LOCAL_FILES: "file://defconfig"
+
+local_conf_header:
+  kernel-local: |
+    SRC_URI:pn-${KERNEL_RECIPE} = "git://${KERNEL_REPO};protocol=file;branch=${KERNEL_BRANCH} ${KERNEL_LOCAL_FILES}"
+    LINUX_VERSION:pn-${KERNEL_RECIPE} = "${KERNEL_LINUX_VERSION}"
+
+    # SRCREV must be overridden: the recipe pins the upstream release commit,
+    # which an upstream-based local tree also contains, so leaving it would
+    # silently build that commit instead of the branch. Pin one here to make
+    # the build reproducible.
+    SRCREV:pn-${KERNEL_RECIPE} = "${AUTOREV}"

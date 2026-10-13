@@ -1,0 +1,10 @@
+header:
+  version: 14
+env:
+  # Override by setting GRLIB_DRVPKG env variable
+  GRLIB_DRVPKG: "/opt/linux-drvpkg"
+local_conf_header:
+  grlib-extsrc: |
+    INHERIT += "externalsrc"
+    EXTERNALSRC:pn-grlib-user = "${GRLIB_DRVPKG}"
+    GRLIB_DRVPKG_DIR = "${GRLIB_DRVPKG}/kernel/drivers/grlib"

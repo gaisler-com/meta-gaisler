@@ -1,0 +1,5 @@
+header:
+  version: 14
+local_conf_header:
+  grlib_user: |
+    DISTRO_FEATURES:append = " grlib-user "

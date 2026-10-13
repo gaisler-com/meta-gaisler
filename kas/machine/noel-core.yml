@@ -1,0 +1,9 @@
+header:
+  version: 14
+  includes:
+    - kas/machine/gaisler-core.yml
+
+repos:
+  meta-gaisler:
+    layers:
+      meta-noel:

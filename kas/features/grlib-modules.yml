@@ -1,0 +1,6 @@
+header:
+  version: 14
+local_conf_header:
+  grlib_modules: |
+    DISTRO_FEATURES:append = " grlib-modules "
+    IMAGE_INSTALL:append = " kernel-modules"
