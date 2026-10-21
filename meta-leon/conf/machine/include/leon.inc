@@ -8,6 +8,10 @@ GAISLER_TARGET = "leon"
 MACHINEOVERRIDES =. "leon:"
 
 PREFERRED_PROVIDER_virtual/kernel = "linux-leon"
+
+# glibc builds its static start files as PIC when gcc defaults to PIE.
+GCCPIE = ""
+
 KERNEL_IMAGETYPE = "vmlinux"
 
 # LEON boots a RAM image produced by mklinuximg rather than a bootloader.
