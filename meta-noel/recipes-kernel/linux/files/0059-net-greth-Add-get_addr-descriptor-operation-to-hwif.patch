@@ -1,7 +1,7 @@
-From b687636c563d5f4902c272581634635f75ba921a Mon Sep 17 00:00:00 2001
+From ef6637e1279dc853247f7b36c72d6d5b0f353c17 Mon Sep 17 00:00:00 2001
 From: Ludwig Rydberg <ludwig.rydberg@gaisler.com>
 Date: Sun, 21 Sep 2025 22:23:48 +0200
-Subject: [PATCH 059/103] net: greth: Add get_addr() descriptor operation to
+Subject: [PATCH 059/110] net: greth: Add get_addr() descriptor operation to
  hwif
 
 Let the descriptor address be accessible through hwif to hide the

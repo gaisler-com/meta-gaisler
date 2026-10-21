@@ -1,7 +1,7 @@
-From 7f48f236a2d9d69a24888698f809a091f07bb229 Mon Sep 17 00:00:00 2001
+From 5030a846bf4037a57f3644822e7a02d47d2595b3 Mon Sep 17 00:00:00 2001
 From: Ludwig Rydberg <ludwig.rydberg@gaisler.com>
 Date: Tue, 9 Dec 2025 22:55:20 +0100
-Subject: [PATCH 062/103] net: greth: Add get_pkt_len() descriptor operation to
+Subject: [PATCH 062/110] net: greth: Add get_pkt_len() descriptor operation to
  hwif
 
 Let the common code use the get_pkt_len() operation of the hwif

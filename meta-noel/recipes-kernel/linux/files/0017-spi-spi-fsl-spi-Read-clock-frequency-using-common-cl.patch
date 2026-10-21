@@ -1,7 +1,7 @@
 From e39efb112771e6fc613213939852d2e5911b9d68 Mon Sep 17 00:00:00 2001
 From: Ludwig Rydberg <ludwig.rydberg@gaisler.com>
 Date: Wed, 27 Nov 2024 16:10:50 +0100
-Subject: [PATCH 017/103] spi: spi-fsl-spi: Read clock-frequency using common
+Subject: [PATCH 017/110] spi: spi-fsl-spi: Read clock-frequency using common
  clk framework
 
 Read the clock rate from the connected clock device using

@@ -1,7 +1,7 @@
-From f334bcdc300ae2a556f28cbde5c10e3c6d7e1665 Mon Sep 17 00:00:00 2001
+From 8043824d631e96c000a08cae9539ac2e115bce37 Mon Sep 17 00:00:00 2001
 From: Ludwig Rydberg <ludwig.rydberg@gaisler.com>
 Date: Thu, 9 Oct 2025 12:31:53 +0200
-Subject: [PATCH 047/103] net: greth: Request shared interrupts
+Subject: [PATCH 047/110] net: greth: Request shared interrupts
 
 Request shared interrupts when setting up the interrupt handler to
 allow multiple GRETH devices to share interrupt line.

@@ -1,7 +1,7 @@
-From 5d4cb1e84b323238074b77cdbb3e08f4ad87e57a Mon Sep 17 00:00:00 2001
+From e3fbd6d926c1b0799806ddcd2943b764b48a0774 Mon Sep 17 00:00:00 2001
 From: Ludwig Rydberg <ludwig.rydberg@gaisler.com>
 Date: Wed, 8 Oct 2025 13:10:37 +0200
-Subject: [PATCH 048/103] net: greth: Use napi_alloc_skb when refilling RX ring
+Subject: [PATCH 048/110] net: greth: Use napi_alloc_skb when refilling RX ring
 
 Use napi_alloc_skb to allocate memory when refilling the RX ring
 in greth_poll for more efficiency.

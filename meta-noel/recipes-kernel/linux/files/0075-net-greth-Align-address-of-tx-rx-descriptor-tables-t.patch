@@ -1,7 +1,7 @@
-From 9b000967fdf1e1aa1b9dfb5e6e0b5c3c92aa7f2d Mon Sep 17 00:00:00 2001
+From 551ea45ddfde5e320d414f2aa079b83e3bba6bf5 Mon Sep 17 00:00:00 2001
 From: Ludwig Rydberg <ludwig.rydberg@gaisler.com>
 Date: Fri, 19 Sep 2025 23:40:17 +0200
-Subject: [PATCH 075/103] net: greth: Align address of tx/rx descriptor tables
+Subject: [PATCH 075/110] net: greth: Align address of tx/rx descriptor tables
  to 1024
 
 According to the documentation of the GRETH_GBIT core the

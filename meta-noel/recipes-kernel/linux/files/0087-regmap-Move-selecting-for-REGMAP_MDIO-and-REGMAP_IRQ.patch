@@ -1,7 +1,7 @@
-From 38aebdd938158dfe3c63dc38b6b365bc061a1124 Mon Sep 17 00:00:00 2001
+From 59e8616885be88587b3e7544e083bf004c688d82 Mon Sep 17 00:00:00 2001
 From: Andrew Davis <afd@ti.com>
 Date: Fri, 16 May 2025 09:17:22 -0500
-Subject: [PATCH 087/103] regmap: Move selecting for REGMAP_MDIO and REGMAP_IRQ
+Subject: [PATCH 087/110] regmap: Move selecting for REGMAP_MDIO and REGMAP_IRQ
 
 If either REGMAP_IRQ or REGMAP_MDIO are set then REGMAP is also set.
 This then enables the selecting of IRQ_DOMAIN or MDIO_BUS from REGMAP

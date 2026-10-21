@@ -1,7 +1,7 @@
-From 7d34268f347e499c41d8036888e3dadb16005522 Mon Sep 17 00:00:00 2001
+From 71d694a86246bbb7c6be9697aaf82f4b3808cd46 Mon Sep 17 00:00:00 2001
 From: Ludwig Rydberg <ludwig.rydberg@gaisler.com>
 Date: Fri, 14 Feb 2025 09:19:15 +0100
-Subject: [PATCH 039/103] net: greth: Get irq on probe using generic platform
+Subject: [PATCH 039/110] net: greth: Get irq on probe using generic platform
  function
 
 Switch to use platform_get_irq instead of accessing it directly throw

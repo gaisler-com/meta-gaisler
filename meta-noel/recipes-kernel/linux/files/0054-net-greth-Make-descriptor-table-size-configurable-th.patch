@@ -1,7 +1,7 @@
-From b1591077d116380e1584cef7a861eab863450fba Mon Sep 17 00:00:00 2001
+From c600e7f62aad1e7d56dcbdc73cd0e584278cc54e Mon Sep 17 00:00:00 2001
 From: Ludwig Rydberg <ludwig.rydberg@gaisler.com>
 Date: Wed, 17 Sep 2025 15:46:32 +0200
-Subject: [PATCH 054/103] net: greth: Make descriptor table size configurable
+Subject: [PATCH 054/110] net: greth: Make descriptor table size configurable
  through hwif
 
 Drop the hardcoded size for the descriptor table and let it be

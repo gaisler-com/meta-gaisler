@@ -1,7 +1,7 @@
 From cce5a007a38216bad8471519d43c45b2c2ff82ee Mon Sep 17 00:00:00 2001
 From: Ludwig Rydberg <ludwig.rydberg@gaisler.com>
 Date: Thu, 11 Jan 2024 15:25:01 +0100
-Subject: [PATCH 018/103] spi: spi-fsl-spi: Add return code from
+Subject: [PATCH 018/110] spi: spi-fsl-spi: Add return code from
  fsl_spi_grlib_probe
 
 Add a return code from the grlib_probe function so probe can return

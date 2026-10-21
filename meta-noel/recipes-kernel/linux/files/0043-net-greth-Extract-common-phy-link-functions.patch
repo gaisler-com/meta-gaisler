@@ -1,7 +1,7 @@
-From c86522d525b0db31a58053aef137257ef90dea6f Mon Sep 17 00:00:00 2001
+From 10b65ac04c9f7e3b715fd449fdb1bb4a85cad90b Mon Sep 17 00:00:00 2001
 From: Arun Muthusamy <arun.muthusamy@gaisler.com>
 Date: Wed, 26 Mar 2025 15:01:58 +0100
-Subject: [PATCH 043/103] net: greth: Extract common phy link functions
+Subject: [PATCH 043/110] net: greth: Extract common phy link functions
 
 Prepare for adding support for external phydev by extracting
 common functions related to setting link settings and enabling

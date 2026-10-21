@@ -1,7 +1,7 @@
-From a2f8459fbf0e924d31852c77909c3914d9cdf202 Mon Sep 17 00:00:00 2001
+From 8e965cfae36b3aadd03088aa4ffce522ae7d380d Mon Sep 17 00:00:00 2001
 From: Ludwig Rydberg <ludwig.rydberg@gaisler.com>
 Date: Thu, 11 Dec 2025 13:23:11 +0100
-Subject: [PATCH 102/103] riscv: defconfig: Enable 8250 serial in NOEL
+Subject: [PATCH 102/110] riscv: defconfig: Enable 8250 serial in NOEL
  defconfigs
 
 Enable 8250 to support APBUART16550 in NOEL.

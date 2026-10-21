@@ -1,7 +1,7 @@
 From 48958f176d0cdad1dc2f48854f4f973c9437beb7 Mon Sep 17 00:00:00 2001
 From: Daniel Cederman <cederman@gaisler.com>
 Date: Fri, 2 Jul 2021 11:17:26 +0200
-Subject: [PATCH 004/103] serial: apbuart: Make it compatible with 8250
+Subject: [PATCH 004/110] serial: apbuart: Make it compatible with 8250
 
 Signed-off-by: Daniel Cederman <cederman@gaisler.com>
 ---

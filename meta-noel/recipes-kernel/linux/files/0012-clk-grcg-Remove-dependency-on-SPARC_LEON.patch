@@ -1,7 +1,7 @@
 From ee4a7407b550308d26844c9ffdfb5d6e5b2f12e4 Mon Sep 17 00:00:00 2001
 From: Ludwig Rydberg <ludwig.rydberg@gaisler.com>
 Date: Fri, 29 Nov 2024 15:03:24 +0100
-Subject: [PATCH 012/103] clk: grcg: Remove dependency on SPARC_LEON
+Subject: [PATCH 012/110] clk: grcg: Remove dependency on SPARC_LEON
 
 Remove Kconfig dependency on SPARC_LEON and factor out the iomap
 function to a helper function which will use of_iomap for archs other

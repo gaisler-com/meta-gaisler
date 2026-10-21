@@ -1,7 +1,7 @@
-From 974a054f4b97fbef8d005607282d66941e5422e3 Mon Sep 17 00:00:00 2001
+From 1789736662f3e99534266b1c494d0502ed0a097e Mon Sep 17 00:00:00 2001
 From: Ludwig Rydberg <ludwig.rydberg@gaisler.com>
 Date: Mon, 8 Dec 2025 09:59:01 +0100
-Subject: [PATCH 041/103] net: greth: Make driver use native-endianness for io
+Subject: [PATCH 041/110] net: greth: Make driver use native-endianness for io
 
 Make the io method depending on the native-endianness to allow
 the driver to work on little-endian architectures.

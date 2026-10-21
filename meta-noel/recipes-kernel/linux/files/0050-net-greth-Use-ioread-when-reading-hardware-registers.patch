@@ -1,7 +1,7 @@
-From 2a00ad11c83b25873669183bbc19a56947682e3d Mon Sep 17 00:00:00 2001
+From 4e9bfc3f09978624069b6e1d0ba594bd3a552922 Mon Sep 17 00:00:00 2001
 From: Ludwig Rydberg <ludwig.rydberg@gaisler.com>
 Date: Tue, 11 Nov 2025 13:13:01 +0100
-Subject: [PATCH 050/103] net: greth: Use ioread when reading hardware
+Subject: [PATCH 050/110] net: greth: Use ioread when reading hardware
  registers in get_regs
 
 Use the register load macro when accessing hardware registers

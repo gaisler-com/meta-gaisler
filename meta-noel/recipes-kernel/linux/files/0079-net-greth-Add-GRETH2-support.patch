@@ -1,7 +1,7 @@
-From 36d7e1a83e7dc18d92fac18e98122ce7c5e0d2cf Mon Sep 17 00:00:00 2001
+From d9a6ff43d96399dcd3cb75e3d3d85e1749630f28 Mon Sep 17 00:00:00 2001
 From: Ludwig Rydberg <ludwig.rydberg@gaisler.com>
 Date: Mon, 29 Sep 2025 08:12:28 +0200
-Subject: [PATCH 079/103] net: greth: Add GRETH2 support
+Subject: [PATCH 079/110] net: greth: Add GRETH2 support
 
 Add basic support for Frontgrade Gaisler's GRETH2 core from the GRLIB
 IP core library.

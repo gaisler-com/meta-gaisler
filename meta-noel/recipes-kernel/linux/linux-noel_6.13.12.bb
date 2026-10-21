@@ -115,7 +115,14 @@ SRC_URI = "git://git.kernel.org/pub/scm/linux/kernel/git/stable/linux.git;protoc
     file://0100-can-grcan-Reserve-space-between-cap-and-next-registe.patch \
     file://0101-can-grcan-Add-CANFD-support-alongside-legacy-CAN.patch \
     file://0102-riscv-defconfig-Enable-8250-serial-in-NOEL-defconfig.patch \
-    file://0103-Set-version-suffix-for-NOEL-Linux-6.13-1.1-release.patch \
+    file://0103-net-greth-Fix-cleanup-of-PHY-and-mdio-bus-on-probe.patch \
+    file://0104-riscv-defconfig-Increase-max-number-of-8250-UARTs.patch \
+    file://0105-can-grcan-Disable-CanOPEN-in-GRCANFD-when-present.patch \
+    file://0106-can-grcan-Request-interrupt-as-level-interrupt.patch \
+    file://0107-dt-bindings-mtd-Add-documentation-for-Frontgrade-Gai.patch \
+    file://0108-mtd-rawnand-Add-tCS3_min-and-tVDLY-to-SDR-timings.patch \
+    file://0109-mtd-rawnand-Add-driver-Frontgrade-Gaisler-NANDFCTRL2.patch \
+    file://0110-Set-version-suffix-for-NOEL-Linux-6.13-1.2-release.patch \
     file://defconfig \
 "
 

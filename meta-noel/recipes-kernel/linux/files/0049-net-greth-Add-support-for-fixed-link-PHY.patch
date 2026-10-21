@@ -1,7 +1,7 @@
-From 1af84f01881beab845209a36a98e6f5e31c789bf Mon Sep 17 00:00:00 2001
+From efa442a8636123959aa7f11504388780fb7e47b1 Mon Sep 17 00:00:00 2001
 From: Ludwig Rydberg <ludwig.rydberg@gaisler.com>
 Date: Mon, 27 Oct 2025 08:56:57 +0100
-Subject: [PATCH 049/103] net: greth: Add support for fixed link PHY
+Subject: [PATCH 049/110] net: greth: Add support for fixed link PHY
 
 Add support for registering a fixed-link PHY when the corresponding
 device tree bindings are available.

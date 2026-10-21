@@ -1,7 +1,7 @@
-From 42d4d17d251fd0ec1c8d9d32c9673257f0702648 Mon Sep 17 00:00:00 2001
+From 817841cc9aa07b398c0920c41308353654a5eb60 Mon Sep 17 00:00:00 2001
 From: Ludwig Rydberg <ludwig.rydberg@gaisler.com>
 Date: Tue, 16 Sep 2025 15:36:24 +0200
-Subject: [PATCH 051/103] net: greth: Introduce greth_main
+Subject: [PATCH 051/110] net: greth: Introduce greth_main
 
 Preparation for adding greth2 support by splitting the greth driver
 into a greth_main where all common logic is handled and then add a

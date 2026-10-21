@@ -1,7 +1,7 @@
 From 2d5caa32325247265c33a66099da60c803e0ada0 Mon Sep 17 00:00:00 2001
 From: Ludwig Rydberg <ludwig.rydberg@gaisler.com>
 Date: Thu, 21 Nov 2024 09:55:00 +0100
-Subject: [PATCH 008/103] watchdog: grwatchdog: Access HW registers through the
+Subject: [PATCH 008/110] watchdog: grwatchdog: Access HW registers through the
  generic regmap interface
 
 By letting the driver access HW registers through the generic regmap

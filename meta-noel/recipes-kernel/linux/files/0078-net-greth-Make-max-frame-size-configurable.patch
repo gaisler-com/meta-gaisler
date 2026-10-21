@@ -1,7 +1,7 @@
-From 03cd90280b2e0070a9a850a5ec174bc85a088486 Mon Sep 17 00:00:00 2001
+From d4d05b87347d3717886995ecde2cff2492a4f875 Mon Sep 17 00:00:00 2001
 From: Ludwig Rydberg <ludwig.rydberg@gaisler.com>
 Date: Sun, 21 Sep 2025 23:52:38 +0200
-Subject: [PATCH 078/103] net: greth: Make max frame size configurable
+Subject: [PATCH 078/110] net: greth: Make max frame size configurable
 
 Make max frame size part of the hwif to allow different sizes
 for different GRETH versions.

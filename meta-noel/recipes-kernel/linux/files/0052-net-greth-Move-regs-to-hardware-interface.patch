@@ -1,7 +1,7 @@
-From 0b69b2ece1192bbef02142ae6c59abadf47d3ba6 Mon Sep 17 00:00:00 2001
+From 8badc6560d5c7aeb57d76e56e5a6df38b492ea33 Mon Sep 17 00:00:00 2001
 From: Ludwig Rydberg <ludwig.rydberg@gaisler.com>
 Date: Tue, 16 Sep 2025 16:30:36 +0200
-Subject: [PATCH 052/103] net: greth: Move regs to hardware interface
+Subject: [PATCH 052/110] net: greth: Move regs to hardware interface
 
 Move greth register map to hardware interface.
 

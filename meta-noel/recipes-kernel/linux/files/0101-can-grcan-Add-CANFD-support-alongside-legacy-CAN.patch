@@ -1,7 +1,7 @@
-From e0c3812fc0831f01e9bc93efe1f74768848a75ab Mon Sep 17 00:00:00 2001
+From 61f05ceac0f2efb1e96c5c3ab6a3a06feadfaf25 Mon Sep 17 00:00:00 2001
 From: Arun Muthusamy <arun.muthusamy@gaisler.com>
 Date: Wed, 27 Aug 2025 13:11:05 +0200
-Subject: [PATCH 101/103] can: grcan: Add CANFD support alongside legacy CAN
+Subject: [PATCH 101/110] can: grcan: Add CANFD support alongside legacy CAN
 
 Include CANFD support with the legacy CAN support, enabling
 support for extended data payloads up to 64 bytes, higher bit rates,

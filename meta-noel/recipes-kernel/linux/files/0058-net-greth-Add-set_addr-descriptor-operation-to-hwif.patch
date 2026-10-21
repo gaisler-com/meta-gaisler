@@ -1,7 +1,7 @@
-From 1a8df5e3e23659024c6ae7aeee82e8075651baaa Mon Sep 17 00:00:00 2001
+From ce07af1387f6184ff35fb99f4bab321ccb3c3bca Mon Sep 17 00:00:00 2001
 From: Ludwig Rydberg <ludwig.rydberg@gaisler.com>
 Date: Sun, 21 Sep 2025 22:12:02 +0200
-Subject: [PATCH 058/103] net: greth: Add set_addr() descriptor operation to
+Subject: [PATCH 058/110] net: greth: Add set_addr() descriptor operation to
  hwif
 
 Let the descriptor address be written through hwif to hide the

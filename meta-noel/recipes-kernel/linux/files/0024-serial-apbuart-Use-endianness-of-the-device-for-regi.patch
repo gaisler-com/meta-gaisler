@@ -1,7 +1,7 @@
-From f8dbcca8af4233751f7bfd4b937087ed08f4d6a7 Mon Sep 17 00:00:00 2001
+From 299eb7d959f7ea3555ac5dee1a8f19ba23b1f808 Mon Sep 17 00:00:00 2001
 From: Ludwig Rydberg <ludwig.rydberg@gaisler.com>
 Date: Wed, 6 Nov 2024 22:49:06 +0100
-Subject: [PATCH 024/103] serial: apbuart: Use endianness of the device for
+Subject: [PATCH 024/110] serial: apbuart: Use endianness of the device for
  register access
 
 Remove the hardcoded endianness (big-endian) from the driver and let the
@@ -57,7 +57,7 @@ index 867a4aa3b9eb..0cd69f4739e5 100644
  	port->has_sysrq = IS_ENABLED(CONFIG_SERIAL_GRLIB_GAISLER_APBUART_CONSOLE);
  	port->flags = UPF_BOOT_AUTOCONF;
 diff --git a/drivers/tty/serial/apbuart.h b/drivers/tty/serial/apbuart.h
-index a53556cb1b2d..f30e38d3a22b 100644
+index a53556cb1b2d..2a58b3819c80 100644
 --- a/drivers/tty/serial/apbuart.h
 +++ b/drivers/tty/serial/apbuart.h
 @@ -39,19 +39,19 @@ struct grlib_apbuart_regs_map {
@@ -89,7 +89,7 @@ index a53556cb1b2d..f30e38d3a22b 100644
 +#define UART_GET_CTRL(port)	 (port->serial_in(port, APBBASE_CTRL))
 +#define UART_PUT_CTRL(port, v)	 (port->serial_out(port, APBBASE_CTRL, v))
 +#define UART_GET_SCAL(port)	 (port->serial_in(port, APBBASE_SCALER))
-+#define UART_PUT_SCAL(port, v)	 (port->serial_out(port, v, APBBASE_SCALER))
++#define UART_PUT_SCAL(port, v)	 (port->serial_out(port, APBBASE_SCALER, v))
  
  #define UART_RX_DATA(s)		(((s) & UART_STATUS_DR) != 0)
  #define UART_TX_READY(s)	(((s) & UART_STATUS_THE) != 0)

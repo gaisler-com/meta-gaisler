@@ -1,7 +1,7 @@
-From 7421a107d74ad2ea3900ecc578017f182e4c9da6 Mon Sep 17 00:00:00 2001
+From efb7a7fd377cea466f74db81dc07d9440be4f51b Mon Sep 17 00:00:00 2001
 From: Ludwig Rydberg <ludwig.rydberg@gaisler.com>
 Date: Tue, 9 Dec 2025 19:33:58 +0100
-Subject: [PATCH 068/103] net: greth: Add enable() descriptor operation for TX
+Subject: [PATCH 068/110] net: greth: Add enable() descriptor operation for TX
 
 Let the common code use the enable() of the hwif when
 setting up a TX buffer descriptor for transmission.

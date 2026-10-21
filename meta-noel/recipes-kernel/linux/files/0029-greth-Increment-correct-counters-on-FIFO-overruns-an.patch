@@ -1,7 +1,7 @@
-From 2ed14817e5c5ac84c7f32942a912f7887b4e986b Mon Sep 17 00:00:00 2001
+From c7c1d3a508ede1e2a739241086f93c3e45d7a10a Mon Sep 17 00:00:00 2001
 From: Daniel Cederman <cederman@gaisler.com>
 Date: Fri, 8 Apr 2022 09:40:32 +0200
-Subject: [PATCH 029/103] greth: Increment correct counters on FIFO overruns
+Subject: [PATCH 029/110] greth: Increment correct counters on FIFO overruns
  and length errors
 
 OE should increment rx_fifo_errors and LE rx_length_errors.

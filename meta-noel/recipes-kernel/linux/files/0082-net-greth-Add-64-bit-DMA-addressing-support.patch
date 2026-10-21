@@ -1,7 +1,7 @@
-From 9d7e7aec87a834fe48243c025101826fa1dba0c4 Mon Sep 17 00:00:00 2001
+From 802d529f052992102441fc5ca66cde772781f0ab Mon Sep 17 00:00:00 2001
 From: Ludwig Rydberg <ludwig.rydberg@gaisler.com>
 Date: Fri, 5 Dec 2025 15:40:17 +0100
-Subject: [PATCH 082/103] net: greth: Add 64-bit DMA addressing support
+Subject: [PATCH 082/110] net: greth: Add 64-bit DMA addressing support
 
 Enable 64-bit DMA addressing when the hardware supports it.
 
@@ -85,7 +85,7 @@ index 6bee00e3ae8c..8bb66be09233 100644
  
  struct greth_hw_txbd_errors {
 diff --git a/drivers/net/ethernet/aeroflex/greth_main.c b/drivers/net/ethernet/aeroflex/greth_main.c
-index ec9c5bc1be56..5aa8858ff268 100644
+index ec9c5bc1be56..a93fae00d898 100644
 --- a/drivers/net/ethernet/aeroflex/greth_main.c
 +++ b/drivers/net/ethernet/aeroflex/greth_main.c
 @@ -1619,6 +1619,24 @@ int greth_probe(struct platform_device *pdev, const struct greth_hwif *hwif)
@@ -107,7 +107,7 @@ index ec9c5bc1be56..5aa8858ff268 100644
 +	if (err) {
 +		if (netif_msg_probe(greth))
 +			dev_err(greth->dev, "failed to setup DMA addressing\n");
-+		goto error2;
++		goto error3;
 +	}
 +
  	/* Allocate a DMA pool from which the coherent memory for the

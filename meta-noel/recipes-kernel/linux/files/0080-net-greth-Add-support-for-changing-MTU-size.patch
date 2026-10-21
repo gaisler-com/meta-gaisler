@@ -1,7 +1,7 @@
-From d41bfcd3fed6adf745b61d5a2177ca5bdbfa34fa Mon Sep 17 00:00:00 2001
+From 9aa88f6e03b57dc6a5a8514b25ac1ff641bf92c3 Mon Sep 17 00:00:00 2001
 From: Ludwig Rydberg <ludwig.rydberg@gaisler.com>
 Date: Wed, 1 Oct 2025 08:05:36 +0200
-Subject: [PATCH 080/103] net: greth: Add support for changing MTU size
+Subject: [PATCH 080/110] net: greth: Add support for changing MTU size
 
 Add support for changing MTU. The minimum MTU size is set to ETH_MIN_MTU
 (68B) which goes well with the requirements of all GRETH's.

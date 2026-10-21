@@ -1,7 +1,7 @@
-From 6c033320152526a1b06f3572c21d975797618043 Mon Sep 17 00:00:00 2001
+From 014d6156243cf5c2a585a5a1a2d4090cc302e6b0 Mon Sep 17 00:00:00 2001
 From: Ludwig Rydberg <ludwig.rydberg@gaisler.com>
 Date: Fri, 14 Feb 2025 08:29:52 +0100
-Subject: [PATCH 036/103] net: greth: Drop use of of_io{re|un}map
+Subject: [PATCH 036/110] net: greth: Drop use of of_io{re|un}map
 
 Switch to use generic APIs for mapping registers instead of using sparc
 specifics, this way resource collisions also will be spotted.

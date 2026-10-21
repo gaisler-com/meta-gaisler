@@ -1,7 +1,7 @@
-From 3eefd423f97215e0a34989a2671e00d3a450bac6 Mon Sep 17 00:00:00 2001
+From 96a04ed3b10a4b678e546b502627edd51dbd6df4 Mon Sep 17 00:00:00 2001
 From: Ludwig Rydberg <ludwig.rydberg@gaisler.com>
 Date: Sat, 20 Sep 2025 10:21:05 +0200
-Subject: [PATCH 077/103] net: greth: Move GRETH/GRETH_GBIT specific registers
+Subject: [PATCH 077/110] net: greth: Move GRETH/GRETH_GBIT specific registers
  to hwif
 
 Change the register map used by greth_main to only contain common

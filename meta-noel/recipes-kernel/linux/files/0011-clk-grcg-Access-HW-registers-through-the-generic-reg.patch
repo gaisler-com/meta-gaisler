@@ -1,7 +1,7 @@
 From e3d04b60ecd6ae634a9af0093cc63812954a9685 Mon Sep 17 00:00:00 2001
 From: Ludwig Rydberg <ludwig.rydberg@gaisler.com>
 Date: Wed, 20 Nov 2024 15:17:59 +0100
-Subject: [PATCH 011/103] clk: grcg: Access HW registers through the generic
+Subject: [PATCH 011/110] clk: grcg: Access HW registers through the generic
  regmap interface
 
 By letting the driver access HW registers through the generic regmap

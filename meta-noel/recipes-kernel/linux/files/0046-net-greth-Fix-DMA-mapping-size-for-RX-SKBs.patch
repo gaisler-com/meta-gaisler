@@ -1,7 +1,7 @@
-From 40523913d51af3b361a8f450fe2ebec5a242430f Mon Sep 17 00:00:00 2001
+From a73a356ab684e98a9f348d603433907a23c81e20 Mon Sep 17 00:00:00 2001
 From: Ludwig Rydberg <ludwig.rydberg@gaisler.com>
 Date: Wed, 8 Oct 2025 13:08:03 +0200
-Subject: [PATCH 046/103] net: greth: Fix DMA mapping size for RX SKBs
+Subject: [PATCH 046/110] net: greth: Fix DMA mapping size for RX SKBs
 
 Drop NET_IP_ALIGN from the RX SKB mappings as it maps too much.
 After skb_reserve(), skb->data already points to the aligned start of the

@@ -1,7 +1,7 @@
-From d1590e842e1a3088059036cbaf81f57ee390a88c Mon Sep 17 00:00:00 2001
+From 61a15664c0a5d4af261c0e365f1cfed1d26058af Mon Sep 17 00:00:00 2001
 From: Ludwig Rydberg <ludwig.rydberg@gaisler.com>
 Date: Fri, 19 Sep 2025 23:34:21 +0200
-Subject: [PATCH 074/103] net: greth: Make descriptor table alignment
+Subject: [PATCH 074/110] net: greth: Make descriptor table alignment
  configurable
 
 Provide alignment config throuh the hardware interface to control alignment

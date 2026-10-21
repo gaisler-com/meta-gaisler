@@ -1,7 +1,7 @@
-From 5a8eb79a3c2659febee77e8ac69d4da63856282e Mon Sep 17 00:00:00 2001
+From 621e370d32067fafc399760856d0e9e3c3cbc678 Mon Sep 17 00:00:00 2001
 From: Ludwig Rydberg <ludwig.rydberg@gaisler.com>
 Date: Tue, 25 Mar 2025 10:53:11 +0100
-Subject: [PATCH 035/103] net: greth: Increase MDIO poll timeout from 40 ms to
+Subject: [PATCH 035/110] net: greth: Increase MDIO poll timeout from 40 ms to
  100 ms
 
 Extending the timeout helps avoid premature failures when polling

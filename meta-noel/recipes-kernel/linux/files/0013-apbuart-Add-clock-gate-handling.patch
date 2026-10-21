@@ -1,7 +1,7 @@
 From 7f0aa8e4ed46e4356a332e9e567cbc018dade311 Mon Sep 17 00:00:00 2001
 From: Ludwig Rydberg <ludwig.rydberg@gaisler.com>
 Date: Wed, 27 Nov 2024 15:07:24 +0100
-Subject: [PATCH 013/103] apbuart: Add clock gate handling
+Subject: [PATCH 013/110] apbuart: Add clock gate handling
 
 Ensure that the clock is managed/enabled if the device has defined
 one or more clock gates.

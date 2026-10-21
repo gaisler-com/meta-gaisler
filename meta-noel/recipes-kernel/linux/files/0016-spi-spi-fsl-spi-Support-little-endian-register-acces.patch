@@ -1,7 +1,7 @@
 From eecdb62a68875e442982775ad7bfdd7acd995f92 Mon Sep 17 00:00:00 2001
 From: Ludwig Rydberg <ludwig.rydberg@gaisler.com>
 Date: Fri, 22 Nov 2024 11:47:10 +0100
-Subject: [PATCH 016/103] spi: spi-fsl-spi: Support little-endian register
+Subject: [PATCH 016/110] spi: spi-fsl-spi: Support little-endian register
  access for GRLIB port
 
 Use register accesses matched to the endianness of the kernel binary (i.e

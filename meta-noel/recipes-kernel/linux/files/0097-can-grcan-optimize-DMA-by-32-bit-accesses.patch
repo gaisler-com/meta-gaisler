@@ -1,7 +1,7 @@
-From e228a02bbb252ccca48d84c1b41e9b4d948dc27b Mon Sep 17 00:00:00 2001
+From 640e0e7624379f57c8a00f30b3f2061487d214ab Mon Sep 17 00:00:00 2001
 From: Daniel Hellstrom <daniel@gaisler.com>
 Date: Wed, 2 Jun 2021 14:01:25 +0200
-Subject: [PATCH 097/103] can: grcan: optimize DMA by 32-bit accesses
+Subject: [PATCH 097/110] can: grcan: optimize DMA by 32-bit accesses
 
 Signed-off-by: Arun Muthusamy <arun.muthusamy@gaisler.com>
 ---

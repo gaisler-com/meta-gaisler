@@ -1,7 +1,7 @@
-From d88cc703cd7e697319ec556c782ce811ad2d7661 Mon Sep 17 00:00:00 2001
+From 94bba4d109525db990ac0fec720ed91e971eb156 Mon Sep 17 00:00:00 2001
 From: Ludwig Rydberg <ludwig.rydberg@gaisler.com>
 Date: Tue, 27 May 2025 21:01:48 +0200
-Subject: [PATCH 026/103] serial: apbuart: Add support for two stop bits
+Subject: [PATCH 026/110] serial: apbuart: Add support for two stop bits
 
 Introduce support for configuring two stop bits using the CSTOPB
 termios flag, if the hardware supports it.
@@ -126,7 +126,7 @@ index 24aca4aa39ed..244d849fea79 100644
  	bitmap_zero(apbuart_ports_in_use, UART_NR);
  
 diff --git a/drivers/tty/serial/apbuart.h b/drivers/tty/serial/apbuart.h
-index 37c0f06c128b..e3501d93913b 100644
+index 55c4456a2b3d..5efb7bfb5119 100644
 --- a/drivers/tty/serial/apbuart.h
 +++ b/drivers/tty/serial/apbuart.h
 @@ -13,6 +13,13 @@ struct grlib_apbuart_regs_map {

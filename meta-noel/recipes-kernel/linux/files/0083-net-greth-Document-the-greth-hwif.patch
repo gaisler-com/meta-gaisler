@@ -1,7 +1,7 @@
-From 356f631923cdfdcb20f8b9c158532e7485e51423 Mon Sep 17 00:00:00 2001
+From 45f8a8cfc944dda251c4ac42f02f1bce10e789ff Mon Sep 17 00:00:00 2001
 From: Ludwig Rydberg <ludwig.rydberg@gaisler.com>
 Date: Wed, 10 Dec 2025 15:17:50 +0100
-Subject: [PATCH 083/103] net: greth: Document the greth hwif
+Subject: [PATCH 083/110] net: greth: Document the greth hwif
 
 Add documentation of the hardware interface
 

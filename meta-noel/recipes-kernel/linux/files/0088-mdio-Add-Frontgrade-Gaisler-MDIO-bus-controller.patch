@@ -1,7 +1,7 @@
-From c656efd01bb0abbcf91d4424e8318b027bdc3ede Mon Sep 17 00:00:00 2001
+From 1927f50d08fdbe16987d2a5dc699089cc8ac0df3 Mon Sep 17 00:00:00 2001
 From: Arun Muthusamy <arun.muthusamy@gaisler.com>
 Date: Mon, 24 Mar 2025 12:21:44 +0100
-Subject: [PATCH 088/103] mdio: Add Frontgrade Gaisler MDIO bus controller
+Subject: [PATCH 088/110] mdio: Add Frontgrade Gaisler MDIO bus controller
 
 Implement support for the MDIO_CTRL IP core from Frontgrade Gaisler's GRLIB.
 

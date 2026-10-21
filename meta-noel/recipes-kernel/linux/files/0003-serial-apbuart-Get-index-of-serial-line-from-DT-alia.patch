@@ -1,7 +1,7 @@
 From 0df1c40721cfbadd007e896434cc83e04bd0136b Mon Sep 17 00:00:00 2001
 From: Daniel Cederman <cederman@gaisler.com>
 Date: Sat, 1 May 2021 12:09:20 +0200
-Subject: [PATCH 003/103] serial: apbuart: Get index of serial line from DT
+Subject: [PATCH 003/110] serial: apbuart: Get index of serial line from DT
  aliases
 
 If no alias is available it will use the first available index as before.

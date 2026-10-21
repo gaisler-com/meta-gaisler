@@ -1,7 +1,7 @@
-From 7215a475c94733a57bd26cb1aff3ad718d685458 Mon Sep 17 00:00:00 2001
+From 7279b387a676612a33d3c88d723cdcbe73a066d5 Mon Sep 17 00:00:00 2001
 From: Ludwig Rydberg <ludwig.rydberg@gaisler.com>
 Date: Sat, 20 Sep 2025 10:17:13 +0200
-Subject: [PATCH 055/103] net: greth: Set descriptor table address through hwif
+Subject: [PATCH 055/110] net: greth: Set descriptor table address through hwif
 
 Introduce set functions for the tx/rx descriptor table in the hwif to
 allow for different register maps.

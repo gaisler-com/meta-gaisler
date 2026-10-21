@@ -1,7 +1,7 @@
-From 18eee736bb371ccd2d1448b90905dc9b7953c50e Mon Sep 17 00:00:00 2001
+From c7242087f401c4f6bf76fc2fdf9541198683cf2f Mon Sep 17 00:00:00 2001
 From: Ludwig Rydberg <ludwig.rydberg@gaisler.com>
 Date: Tue, 4 Mar 2025 14:24:56 +0100
-Subject: [PATCH 091/103] net: mdio: Introduce devm_fwnode_mdiobus_register()
+Subject: [PATCH 091/110] net: mdio: Introduce devm_fwnode_mdiobus_register()
 
 Implement a managed variant of fwnode_mdiobus_register().
 

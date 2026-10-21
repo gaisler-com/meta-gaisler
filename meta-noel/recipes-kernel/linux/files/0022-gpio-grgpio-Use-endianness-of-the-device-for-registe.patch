@@ -1,7 +1,7 @@
 From f9881ebad6f7879b6984588568262a1f798201c1 Mon Sep 17 00:00:00 2001
 From: Ludwig Rydberg <ludwig.rydberg@gaisler.com>
 Date: Thu, 8 May 2025 15:09:45 +0200
-Subject: [PATCH 022/103] gpio: grgpio: Use endianness of the device for
+Subject: [PATCH 022/110] gpio: grgpio: Use endianness of the device for
  register access
 
 Remove the hardcoded endianness (big-endian) from the driver and let the

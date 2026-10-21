@@ -1,7 +1,7 @@
-From 35a23f65800f9ef31aa096d6ad84ddd0b8d38c27 Mon Sep 17 00:00:00 2001
+From 71298b54ffc42f8026db67ed55c5275e3e190870 Mon Sep 17 00:00:00 2001
 From: Ludwig Rydberg <ludwig.rydberg@gaisler.com>
 Date: Fri, 21 Nov 2025 14:02:40 +0100
-Subject: [PATCH 086/103] of: Drop possibility to override
+Subject: [PATCH 086/110] of: Drop possibility to override
  of_{compat|prop|node}_cmp
 
 Remove the unused possibility to override of_{compat|prop|node}_cmp

@@ -1,7 +1,7 @@
-From 40de6e539b164b560d6df2e7869701c4334c2198 Mon Sep 17 00:00:00 2001
+From 8284bf24a30566010ceaa50bfc93664d01ee859c Mon Sep 17 00:00:00 2001
 From: Ludwig Rydberg <ludwig.rydberg@gaisler.com>
 Date: Thu, 11 Jan 2024 15:23:04 +0100
-Subject: [PATCH 030/103] greth: Add clock gate handling
+Subject: [PATCH 030/110] greth: Add clock gate handling
 
 Ensure that the clock is managed/enabled if the device has defined
 one or more clock gates.

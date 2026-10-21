@@ -1,7 +1,7 @@
-From 179f7ebdd75b723d35e3eb744b3d63b7cc7762cc Mon Sep 17 00:00:00 2001
+From 265b8c050992b17a9d878ea0aab94a92f0013ac8 Mon Sep 17 00:00:00 2001
 From: Arun Muthusamy <arun.muthusamy@gaisler.com>
 Date: Wed, 26 Mar 2025 15:30:25 +0100
-Subject: [PATCH 044/103] net: greth: External MDIO init
+Subject: [PATCH 044/110] net: greth: External MDIO init
 
 Implement external MDIO initialization and PHY connection when a
 "phy-handle" binding is present. Fallback to internal MDIO handling

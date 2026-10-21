@@ -1,7 +1,7 @@
-From 704cddf9f4a6bfd441fde844691b959599f5b946 Mon Sep 17 00:00:00 2001
+From 17b315574a65e45b4921240e7e5c268486b4e490 Mon Sep 17 00:00:00 2001
 From: Ludwig Rydberg <ludwig.rydberg@gaisler.com>
 Date: Wed, 29 Oct 2025 15:41:45 +0100
-Subject: [PATCH 084/103] dt-bindings: net: Add Frontgrade Gaisler GRETH
+Subject: [PATCH 084/110] dt-bindings: net: Add Frontgrade Gaisler GRETH
 MIME-Version: 1.0
 Content-Type: text/plain; charset=UTF-8
 Content-Transfer-Encoding: 8bit

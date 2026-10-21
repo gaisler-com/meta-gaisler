@@ -1,7 +1,7 @@
-From 6f719db617548a5602b5d7f49db4e35ad0535e31 Mon Sep 17 00:00:00 2001
+From 523f5927ba4a854a8c6c4c76f72a06c967604254 Mon Sep 17 00:00:00 2001
 From: Ludwig Rydberg <ludwig.rydberg@gaisler.com>
 Date: Fri, 21 Nov 2025 13:46:06 +0100
-Subject: [PATCH 085/103] sparc: Use generic implementations for
+Subject: [PATCH 085/110] sparc: Use generic implementations for
  of_{compat|prop|node}_cmp
 
 Drop sparc specific handling of of_{compat|prop|node}_cmp as there

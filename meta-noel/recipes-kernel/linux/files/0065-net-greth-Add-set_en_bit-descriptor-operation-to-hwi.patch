@@ -1,7 +1,7 @@
-From 44cd688a2256239043b2069b27a0fb7a51c4df08 Mon Sep 17 00:00:00 2001
+From 63daea4c1c9f25bae29b03b9f40f3a509bd34ce1 Mon Sep 17 00:00:00 2001
 From: Ludwig Rydberg <ludwig.rydberg@gaisler.com>
 Date: Tue, 9 Dec 2025 18:30:47 +0100
-Subject: [PATCH 065/103] net: greth: Add set_en_bit() descriptor operation to
+Subject: [PATCH 065/110] net: greth: Add set_en_bit() descriptor operation to
  hwif
 
 Let the common code use set_en_bit() of the hwif to update

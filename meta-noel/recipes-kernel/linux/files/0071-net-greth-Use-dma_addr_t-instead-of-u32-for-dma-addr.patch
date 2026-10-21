@@ -1,7 +1,7 @@
-From 203c80100f99b31b74ff73247a299df82e564210 Mon Sep 17 00:00:00 2001
+From 18093363d203bc653101724099dd36765ffcb486 Mon Sep 17 00:00:00 2001
 From: Ludwig Rydberg <ludwig.rydberg@gaisler.com>
 Date: Wed, 17 Sep 2025 09:09:08 +0200
-Subject: [PATCH 071/103] net: greth: Use dma_addr_t instead of u32 for dma
+Subject: [PATCH 071/110] net: greth: Use dma_addr_t instead of u32 for dma
  addresses
 
 Use the dma_addr_t to allow for 64-bit addresses which is supported

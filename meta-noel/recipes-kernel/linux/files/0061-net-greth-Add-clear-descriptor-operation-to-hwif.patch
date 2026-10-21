@@ -1,7 +1,7 @@
-From 1d9eff378ffa69f46edc7b2b9f354e8a081c6179 Mon Sep 17 00:00:00 2001
+From 10732673759a11cbd5b3aeb61f2572a53aa82edd Mon Sep 17 00:00:00 2001
 From: Ludwig Rydberg <ludwig.rydberg@gaisler.com>
 Date: Tue, 9 Dec 2025 17:05:56 +0100
-Subject: [PATCH 061/103] net: greth: Add clear() descriptor operation to hwif
+Subject: [PATCH 061/110] net: greth: Add clear() descriptor operation to hwif
 
 Let the reset of a buffer descriptor be handled by the clear()
 operation of the hwif to hide the implementation specifics.

@@ -1,7 +1,7 @@
-From 758823ef4c8f69fe34ecc89307fa942dff2dc195 Mon Sep 17 00:00:00 2001
+From 09d74165f4a716170862edcc02a398273b38ad9d Mon Sep 17 00:00:00 2001
 From: Ludwig Rydberg <ludwig.rydberg@gaisler.com>
 Date: Tue, 4 Mar 2025 14:24:06 +0100
-Subject: [PATCH 092/103] net: mdio: Introduce fwnode_phy_connect()
+Subject: [PATCH 092/110] net: mdio: Introduce fwnode_phy_connect()
 
 Add a fwnode based phy_connect function.
 

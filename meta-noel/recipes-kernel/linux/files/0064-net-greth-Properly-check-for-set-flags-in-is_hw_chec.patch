@@ -1,7 +1,7 @@
-From 0a4f939c5c5ef07a40c8bd419d6055e314790214 Mon Sep 17 00:00:00 2001
+From 2cbed0b9184504d291230a187148664408cd3321 Mon Sep 17 00:00:00 2001
 From: Ludwig Rydberg <ludwig.rydberg@gaisler.com>
 Date: Tue, 9 Dec 2025 22:17:58 +0100
-Subject: [PATCH 064/103] net: greth: Properly check for set flags in
+Subject: [PATCH 064/110] net: greth: Properly check for set flags in
  is_hw_checksummed()
 
 Check flags within parentheses to avoid unexpected results due to

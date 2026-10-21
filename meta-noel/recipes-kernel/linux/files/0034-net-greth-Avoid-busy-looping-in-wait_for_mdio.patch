@@ -1,7 +1,7 @@
-From 46733ff44bcd443a577b588ff31541ce57b74414 Mon Sep 17 00:00:00 2001
+From 70c25f325d4d0d0fad92fb1593552afbcdd58374 Mon Sep 17 00:00:00 2001
 From: Ludwig Rydberg <ludwig.rydberg@gaisler.com>
 Date: Tue, 25 Mar 2025 10:49:20 +0100
-Subject: [PATCH 034/103] net: greth: Avoid busy-looping in wait_for_mdio()
+Subject: [PATCH 034/110] net: greth: Avoid busy-looping in wait_for_mdio()
 
 Add a usleep_range call inside the loop to reduce CPU usage while
 waiting for the MDIO operation to complete.

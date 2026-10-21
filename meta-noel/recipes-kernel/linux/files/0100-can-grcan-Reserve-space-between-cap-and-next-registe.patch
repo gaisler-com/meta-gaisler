@@ -1,7 +1,7 @@
-From 09e4a833d2c0b82dda3db928bf705286684d17e4 Mon Sep 17 00:00:00 2001
+From 3effb2c48799f1744732ae7f8e05de10b229f3cc Mon Sep 17 00:00:00 2001
 From: Daniel Hellstrom <daniel@gaisler.com>
 Date: Thu, 10 Jun 2021 16:20:44 +0200
-Subject: [PATCH 100/103] can: grcan: Reserve space between cap and next
+Subject: [PATCH 100/110] can: grcan: Reserve space between cap and next
  register to align with address layout
 
 Signed-off-by: Arun Muthusamy <arun.muthusamy@gaisler.com>

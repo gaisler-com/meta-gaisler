@@ -1,7 +1,7 @@
-From 713127820e893eacbb9c64c34566a869fd402e46 Mon Sep 17 00:00:00 2001
+From 3f0cdb2c56bc7db18b52f2665bf3b67080e81223 Mon Sep 17 00:00:00 2001
 From: Ludwig Rydberg <ludwig.rydberg@gaisler.com>
 Date: Thu, 13 Feb 2025 20:10:49 +0100
-Subject: [PATCH 037/103] net: greth: Switch to device_property_(*)
+Subject: [PATCH 037/110] net: greth: Switch to device_property_(*)
 
 Make driver more generic by using device property API's
 when reading firmware bindings.

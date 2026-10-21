@@ -1,7 +1,7 @@
 From 27e9959af6233601ab7b09ded2379631dd275b44 Mon Sep 17 00:00:00 2001
 From: Daniel Cederman <cederman@gaisler.com>
 Date: Sat, 1 May 2021 11:37:11 +0200
-Subject: [PATCH 002/103] serial: apbuart: Remove SPARC dependency
+Subject: [PATCH 002/110] serial: apbuart: Remove SPARC dependency
 
 The following changes allow the driver to be used with other architectures
 than SPARC. It has been tested on the NOEL-V RISC-V processor.

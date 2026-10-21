@@ -1,7 +1,7 @@
 From ec99be1b5b53bbb6b54add763e355badcbea8a5a Mon Sep 17 00:00:00 2001
 From: Ludwig Rydberg <ludwig.rydberg@gaisler.com>
 Date: Tue, 26 Nov 2024 15:47:56 +0100
-Subject: [PATCH 020/103] spi: spi-fsl-spi: Verify that the controller could be
+Subject: [PATCH 020/110] spi: spi-fsl-spi: Verify that the controller could be
  enabled
 
 Add a check after enabling the controller to ensure that its really

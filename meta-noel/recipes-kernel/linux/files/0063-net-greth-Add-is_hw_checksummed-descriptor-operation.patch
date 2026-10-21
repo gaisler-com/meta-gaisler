@@ -1,7 +1,7 @@
-From 8ebad7e9dafe7a0a5c47337e9361027108c7c488 Mon Sep 17 00:00:00 2001
+From 2578c4640e46e343283f585ede033df5a21dad78 Mon Sep 17 00:00:00 2001
 From: Ludwig Rydberg <ludwig.rydberg@gaisler.com>
 Date: Tue, 9 Dec 2025 17:15:04 +0100
-Subject: [PATCH 063/103] net: greth: Add is_hw_checksummed() descriptor
+Subject: [PATCH 063/110] net: greth: Add is_hw_checksummed() descriptor
  operation to hwif
 
 Let the common code use the is_hw_checksummed() of the hwif

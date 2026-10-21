@@ -1,7 +1,7 @@
-From b74db2bb6ab1d93aa54c02fcb485db5ce2f604b4 Mon Sep 17 00:00:00 2001
+From 2fc0dc6d068cebb04cdfbb16e8f0c82a23fe58f4 Mon Sep 17 00:00:00 2001
 From: Daniel Hellstrom <daniel@gaisler.com>
 Date: Thu, 3 Jun 2021 17:19:38 +0200
-Subject: [PATCH 096/103] can: grcan: add FD capability detection and nominal
+Subject: [PATCH 096/110] can: grcan: add FD capability detection and nominal
  bit-timing
 
 Signed-off-by: Arun Muthusamy <arun.muthusamy@gaisler.com>

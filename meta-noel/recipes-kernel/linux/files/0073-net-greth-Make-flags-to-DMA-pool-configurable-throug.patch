@@ -1,7 +1,7 @@
-From 267a9fb9c114222951cdcc7ba50d08648c0c05be Mon Sep 17 00:00:00 2001
+From b6e0eac5c3b0c2559ca1955904a361f0b3a9e0b5 Mon Sep 17 00:00:00 2001
 From: Ludwig Rydberg <ludwig.rydberg@gaisler.com>
 Date: Tue, 7 Oct 2025 08:29:47 +0200
-Subject: [PATCH 073/103] net: greth: Make flags to DMA pool configurable
+Subject: [PATCH 073/110] net: greth: Make flags to DMA pool configurable
  through hwif
 
 Append DMA pool flags from the hardware interface when allocating

@@ -1,7 +1,7 @@
-From c581f8ea2ecfd45d625e86095ec1bd4976a46097 Mon Sep 17 00:00:00 2001
+From 7dd4dca7f090107e86f80799ac49be7065ae8bf6 Mon Sep 17 00:00:00 2001
 From: Ludwig Rydberg <ludwig.rydberg@gaisler.com>
 Date: Mon, 29 Sep 2025 10:16:20 +0200
-Subject: [PATCH 042/103] net: greth: Remove SPARC dependency
+Subject: [PATCH 042/110] net: greth: Remove SPARC dependency
 
 Remove the SPARC dependency to allow the GRETH driver to be
 used on NOEL (riscv) based systems.

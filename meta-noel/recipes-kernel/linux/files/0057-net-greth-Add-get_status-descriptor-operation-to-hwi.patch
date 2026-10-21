@@ -1,7 +1,7 @@
-From a557222502c9d6fa417d538114e9489c7d0c37f4 Mon Sep 17 00:00:00 2001
+From 11e30d2b5b7d569dc9a235e76c25c4bd6338b26c Mon Sep 17 00:00:00 2001
 From: Ludwig Rydberg <ludwig.rydberg@gaisler.com>
 Date: Wed, 8 Oct 2025 13:47:10 +0200
-Subject: [PATCH 057/103] net: greth: Add get_status() descriptor operation to
+Subject: [PATCH 057/110] net: greth: Add get_status() descriptor operation to
  hwif
 
 Let the descriptor status word be accesible through hwif to hide the

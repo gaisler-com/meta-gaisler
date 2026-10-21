@@ -1,7 +1,7 @@
-From 80b3e62eb850407507e20e4412d8c5a28f0f1916 Mon Sep 17 00:00:00 2001
+From f4d68f2077defa325c2dcdbc54bf1219c3d370a7 Mon Sep 17 00:00:00 2001
 From: Ludwig Rydberg <ludwig.rydberg@gaisler.com>
 Date: Tue, 9 Dec 2025 20:21:11 +0100
-Subject: [PATCH 069/103] net: greth: Add enable() descriptor operation for RX
+Subject: [PATCH 069/110] net: greth: Add enable() descriptor operation for RX
 
 Let the common code use the enable() of the hwif when
 setting up a RX buffer descriptor for reception.

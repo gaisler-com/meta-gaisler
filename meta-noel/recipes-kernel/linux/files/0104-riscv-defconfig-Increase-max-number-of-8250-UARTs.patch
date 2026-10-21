@@ -1,0 +1,43 @@
+From 85f2c88b67767f3ca054944091121bd819156ab6 Mon Sep 17 00:00:00 2001
+From: Ludwig Rydberg <ludwig.rydberg@gaisler.com>
+Date: Mon, 18 May 2026 10:44:29 +0200
+Subject: [PATCH 104/110] riscv: defconfig: Increase max number of 8250 UARTs
+
+Increase the max number of 8250 UARTs to match the
+configuration of GR765 (in total 12).
+
+Signed-off-by: Ludwig Rydberg <ludwig.rydberg@gaisler.com>
+---
+ arch/riscv/configs/noel32_defconfig | 2 ++
+ arch/riscv/configs/noel64_defconfig | 2 ++
+ 2 files changed, 4 insertions(+)
+
+diff --git a/arch/riscv/configs/noel32_defconfig b/arch/riscv/configs/noel32_defconfig
+index 59b29de6f9d5..0632ade5dbef 100644
+--- a/arch/riscv/configs/noel32_defconfig
++++ b/arch/riscv/configs/noel32_defconfig
+@@ -82,6 +82,8 @@ CONFIG_SERIAL_GRLIB_GAISLER_APBUART_CONSOLE=y
+ CONFIG_SERIAL_8250=y
+ CONFIG_SERIAL_8250_CONSOLE=y
+ CONFIG_SERIAL_OF_PLATFORM=y
++CONFIG_SERIAL_8250_NR_UARTS=12
++CONFIG_SERIAL_8250_RUNTIME_UARTS=12
+ CONFIG_VIRTIO_CONSOLE=y
+ CONFIG_HW_RANDOM_VIRTIO=y
+ # CONFIG_PTP_1588_CLOCK is not set
+diff --git a/arch/riscv/configs/noel64_defconfig b/arch/riscv/configs/noel64_defconfig
+index 310eab3ba750..8dc6a29166d2 100644
+--- a/arch/riscv/configs/noel64_defconfig
++++ b/arch/riscv/configs/noel64_defconfig
+@@ -81,6 +81,8 @@ CONFIG_SERIAL_GRLIB_GAISLER_APBUART=y
+ CONFIG_SERIAL_GRLIB_GAISLER_APBUART_CONSOLE=y
+ CONFIG_SERIAL_8250=y
+ CONFIG_SERIAL_8250_CONSOLE=y
++CONFIG_SERIAL_8250_NR_UARTS=12
++CONFIG_SERIAL_8250_RUNTIME_UARTS=12
+ CONFIG_SERIAL_OF_PLATFORM=y
+ CONFIG_VIRTIO_CONSOLE=y
+ CONFIG_HW_RANDOM_VIRTIO=y
+-- 
+2.35.3
+

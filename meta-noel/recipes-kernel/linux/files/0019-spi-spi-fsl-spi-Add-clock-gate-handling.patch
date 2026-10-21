@@ -1,7 +1,7 @@
 From ba1861503c5a77ef83c9dddc0ecaab2b453b4bed Mon Sep 17 00:00:00 2001
 From: Ludwig Rydberg <ludwig.rydberg@gaisler.com>
 Date: Mon, 26 Feb 2024 10:21:32 +0100
-Subject: [PATCH 019/103] spi: spi-fsl-spi: Add clock gate handling
+Subject: [PATCH 019/110] spi: spi-fsl-spi: Add clock gate handling
 
 Ensure that the clock is managed/enabled if the device has
 defined a clock gate.

@@ -1,7 +1,7 @@
-From dbd6de9385307d8e4bfebb177204d12383247517 Mon Sep 17 00:00:00 2001
+From 13efc7cfd0f64803706119e145a4eff71187f9ee Mon Sep 17 00:00:00 2001
 From: Ludwig Rydberg <ludwig.rydberg@gaisler.com>
 Date: Fri, 11 Apr 2025 16:21:10 +0200
-Subject: [PATCH 033/103] net: greth: Use physical address for MDIO bus ID
+Subject: [PATCH 033/110] net: greth: Use physical address for MDIO bus ID
 
 Use the physical address of the GRETH core as id for the MDIO bus
 instead of using the IRQ number, which might not be unique.

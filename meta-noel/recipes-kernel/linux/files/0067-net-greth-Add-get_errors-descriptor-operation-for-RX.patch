@@ -1,7 +1,7 @@
-From 965ba1d33f815fa144b3bdbffc153874b8515fb6 Mon Sep 17 00:00:00 2001
+From a792f6e0c8c2e5032f6399dcba2b8d41cea76a17 Mon Sep 17 00:00:00 2001
 From: Ludwig Rydberg <ludwig.rydberg@gaisler.com>
 Date: Tue, 9 Dec 2025 19:07:30 +0100
-Subject: [PATCH 067/103] net: greth: Add get_errors() descriptor operation for
+Subject: [PATCH 067/110] net: greth: Add get_errors() descriptor operation for
  RX
 
 Let the common code use the get_errors() of the hwif when checking

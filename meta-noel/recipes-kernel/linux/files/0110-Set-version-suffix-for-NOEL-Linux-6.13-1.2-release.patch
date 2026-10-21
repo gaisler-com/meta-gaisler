@@ -1,7 +1,7 @@
-From b6ef7be7201cc49b026046217c02811c1a27fb6c Mon Sep 17 00:00:00 2001
+From 8778a361603b8e3289a054f6c80d6fa95fe44781 Mon Sep 17 00:00:00 2001
 From: Ludwig Rydberg <ludwig.rydberg@gaisler.com>
-Date: Wed, 10 Dec 2025 16:41:05 +0100
-Subject: [PATCH 103/103] Set version suffix for NOEL Linux 6.13-1.1 release
+Date: Thu, 11 Jun 2026 14:14:49 +0200
+Subject: [PATCH 110/110] Set version suffix for NOEL Linux 6.13-1.2 release
 
 ---
  localversion-noel | 1 +
@@ -10,11 +10,11 @@ Subject: [PATCH 103/103] Set version suffix for NOEL Linux 6.13-1.1 release
 
 diff --git a/localversion-noel b/localversion-noel
 new file mode 100644
-index 000000000000..1c871d2571b2
+index 000000000000..161e4b1385e0
 --- /dev/null
 +++ b/localversion-noel
 @@ -0,0 +1 @@
-+-noel-1.1
++-noel-1.2
 -- 
 2.35.3
 

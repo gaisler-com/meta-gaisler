@@ -1,7 +1,7 @@
-From c765554d99a34e0560226d0e5ede1d07acfe6ab9 Mon Sep 17 00:00:00 2001
+From 95a75690815040c14f20d96318dca2033958dfda Mon Sep 17 00:00:00 2001
 From: Ludwig Rydberg <ludwig.rydberg@gaisler.com>
 Date: Wed, 15 Oct 2025 09:07:31 +0200
-Subject: [PATCH 081/103] net: greth: Fail probe on MDIO configuration mismatch
+Subject: [PATCH 081/110] net: greth: Fail probe on MDIO configuration mismatch
 
 Fail probe if the GRETH hardware does not support MDIO functions.
 The GRETH2 core have the possibility to be configured with a parameter

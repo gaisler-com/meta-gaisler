@@ -1,7 +1,7 @@
-From 4cf8d6efbc39443c63bab11b80dc92e131403f92 Mon Sep 17 00:00:00 2001
+From 67627952b32a7eb10fefdbc2aa9a90916495d899 Mon Sep 17 00:00:00 2001
 From: Ludwig Rydberg <ludwig.rydberg@gaisler.com>
 Date: Thu, 25 Sep 2025 21:43:45 +0200
-Subject: [PATCH 053/103] net: greth: Move detection of capabilities to hwif
+Subject: [PATCH 053/110] net: greth: Move detection of capabilities to hwif
 
 Introduce a hwif function for initializing the mac capabilities required
 by greth main.

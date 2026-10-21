@@ -1,7 +1,7 @@
-From 3a393cbb0f72ebd2b797765205d42c64b5694d5c Mon Sep 17 00:00:00 2001
+From e8ce56e7b8778e86b0a1b384238a4bb2c58469fe Mon Sep 17 00:00:00 2001
 From: Ludwig Rydberg <ludwig.rydberg@gaisler.com>
 Date: Fri, 2 May 2025 09:53:49 +0200
-Subject: [PATCH 032/103] net: greth: return -ENODEV on MDIO link failure
+Subject: [PATCH 032/110] net: greth: return -ENODEV on MDIO link failure
 
 Check for the GRETH_MII_LINKFAIL bit in greth_mdio_{read|write}() and
 return -ENODEV if set. This prevents reading invalid data when the PHY

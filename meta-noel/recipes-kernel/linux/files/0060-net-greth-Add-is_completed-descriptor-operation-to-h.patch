@@ -1,7 +1,7 @@
-From 6894c0acec15e218bc2907f33ffb66aa1965d60c Mon Sep 17 00:00:00 2001
+From 94af8101bfef018f304c88fbe4439cf1240f1fbb Mon Sep 17 00:00:00 2001
 From: Ludwig Rydberg <ludwig.rydberg@gaisler.com>
 Date: Tue, 9 Dec 2025 16:50:31 +0100
-Subject: [PATCH 060/103] net: greth: Add is_completed() descriptor operation
+Subject: [PATCH 060/110] net: greth: Add is_completed() descriptor operation
  to hwif
 
 Move the descriptor completion check into a is_completed()

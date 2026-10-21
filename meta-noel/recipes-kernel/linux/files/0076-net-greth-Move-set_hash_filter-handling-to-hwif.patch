@@ -1,7 +1,7 @@
-From 1fd1ffc1748f1cf16679fedfde598092a4880b9c Mon Sep 17 00:00:00 2001
+From 07965d225a078c5321355b22b82654087b3393c5 Mon Sep 17 00:00:00 2001
 From: Ludwig Rydberg <ludwig.rydberg@gaisler.com>
 Date: Wed, 17 Sep 2025 12:09:32 +0200
-Subject: [PATCH 076/103] net: greth: Move set_hash_filter handling to hwif
+Subject: [PATCH 076/110] net: greth: Move set_hash_filter handling to hwif
 
 Move set_hash_filter into a mac_ops function as the register map might
 differ between different versions of the GRETH core.

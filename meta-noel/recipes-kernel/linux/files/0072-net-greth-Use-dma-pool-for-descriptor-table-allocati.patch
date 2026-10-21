@@ -1,7 +1,7 @@
-From 58c2c1bdcfca8aaf65589eb05d48ac659a4a462d Mon Sep 17 00:00:00 2001
+From bd68e5d65c895a348ba6c5d2744169ab345f0f6d Mon Sep 17 00:00:00 2001
 From: Ludwig Rydberg <ludwig.rydberg@gaisler.com>
 Date: Wed, 17 Sep 2025 15:46:32 +0200
-Subject: [PATCH 072/103] net: greth: Use dma pool for descriptor table
+Subject: [PATCH 072/110] net: greth: Use dma pool for descriptor table
  allocations
 
 Introduce dma_pools for allocating descriptor tables to simplify DMA

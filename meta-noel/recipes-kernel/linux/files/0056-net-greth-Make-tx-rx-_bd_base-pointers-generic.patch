@@ -1,7 +1,7 @@
-From c9f187766f8f4b1705f5cadfcea87f5034594586 Mon Sep 17 00:00:00 2001
+From 677697cef039570588efebeba61f8cdd4c66fef8 Mon Sep 17 00:00:00 2001
 From: Ludwig Rydberg <ludwig.rydberg@gaisler.com>
 Date: Sun, 21 Sep 2025 09:01:39 +0200
-Subject: [PATCH 056/103] net: greth: Make {tx|rx}_bd_base pointers generic
+Subject: [PATCH 056/110] net: greth: Make {tx|rx}_bd_base pointers generic
 
 Prepare for using bd agnostic handling in the rx/tx paths by making
 the base pointers void.

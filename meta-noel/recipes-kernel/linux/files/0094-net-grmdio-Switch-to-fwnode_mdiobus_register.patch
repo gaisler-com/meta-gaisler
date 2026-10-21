@@ -1,7 +1,7 @@
-From 1f120b0812fafe118c2daae0871530d889d0f588 Mon Sep 17 00:00:00 2001
+From 59efeee87298ea56aa266e4074971cbbb2b8ceda Mon Sep 17 00:00:00 2001
 From: Ludwig Rydberg <ludwig.rydberg@gaisler.com>
 Date: Mon, 8 Dec 2025 09:09:21 +0100
-Subject: [PATCH 094/103] net: grmdio: Switch to fwnode_mdiobus_register()
+Subject: [PATCH 094/110] net: grmdio: Switch to fwnode_mdiobus_register()
 
 Make driver more general by using fwnode_mdiobus_register() instead
 of relying on the the of_mdiobus_register counterpart.

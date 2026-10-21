@@ -1,7 +1,7 @@
 From 8174cf6524f3db2f66cc3f7f42d4a48aa657db44 Mon Sep 17 00:00:00 2001
 From: Daniel Cederman <cederman@gaisler.com>
 Date: Wed, 24 Jan 2024 11:14:36 +0100
-Subject: [PATCH 006/103] arch: riscv: Add noel defconfigs
+Subject: [PATCH 006/110] arch: riscv: Add noel defconfigs
 
 Include our drivers and some for QEMU
 Do not include drivers for unsupported devices

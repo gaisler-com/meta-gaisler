@@ -1,0 +1,40 @@
+From e50a2918f041a4323322bbd62444d32fd31e1417 Mon Sep 17 00:00:00 2001
+From: Ludwig Rydberg <ludwig.rydberg@gaisler.com>
+Date: Tue, 24 Feb 2026 07:50:16 +0100
+Subject: [PATCH 103/110] net: greth: Fix cleanup of PHY and mdio bus on probe
+
+Stop and disconnect the PHY device and cleanup the mdio bus when
+exiting the probe routine on an error.
+
+Signed-off-by: Ludwig Rydberg <ludwig.rydberg@gaisler.com>
+---
+ drivers/net/ethernet/aeroflex/greth_main.c | 10 +++++++++-
+ 1 file changed, 9 insertions(+), 1 deletion(-)
+
+diff --git a/drivers/net/ethernet/aeroflex/greth_main.c b/drivers/net/ethernet/aeroflex/greth_main.c
+index 0fbc2d13ea46..a2b984bc7dbb 100644
+--- a/drivers/net/ethernet/aeroflex/greth_main.c
++++ b/drivers/net/ethernet/aeroflex/greth_main.c
+@@ -1747,10 +1747,18 @@ int greth_probe(struct platform_device *pdev, const struct greth_hwif *hwif)
+ 	dma_pool_free(greth->dma_pool, greth->tx_bd_base, greth->tx_bd_base_phys);
+ 	dma_pool_destroy(greth->dma_pool);
+ error3:
++	if (dev->phydev) {
++		phy_stop(dev->phydev);
++		phy_disconnect(dev->phydev);
++	}
++
+ 	if (of_phy_is_fixed_link(pdev->dev.of_node))
+ 		of_phy_deregister_fixed_link(pdev->dev.of_node);
+-	else
++
++	if (greth->mdio) {
+ 		mdiobus_unregister(greth->mdio);
++		mdiobus_free(greth->mdio);
++	}
+ error2:
+ error1:
+ 	free_netdev(dev);
+-- 
+2.35.3
+

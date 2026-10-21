@@ -1,7 +1,7 @@
-From d4f2025177a6653ac283190a84450189dd96c663 Mon Sep 17 00:00:00 2001
+From 5d5cfd62d122bd566459ca0adb91069942178bad Mon Sep 17 00:00:00 2001
 From: Ludwig Rydberg <ludwig.rydberg@gaisler.com>
 Date: Sun, 21 Sep 2025 23:34:19 +0200
-Subject: [PATCH 070/103] net: greth: Make descriptor lookup generic
+Subject: [PATCH 070/110] net: greth: Make descriptor lookup generic
 
 Let the hwif provide information about the descriptor length and lookup
 descriptor entries using the greth_get_{tx|rx}bd helper functions

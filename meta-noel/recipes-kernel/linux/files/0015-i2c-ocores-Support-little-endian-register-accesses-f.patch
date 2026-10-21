@@ -1,7 +1,7 @@
 From 35eac5b27d0468dc5dfcf59a778ab79c6b3f1a28 Mon Sep 17 00:00:00 2001
 From: Ludwig Rydberg <ludwig.rydberg@gaisler.com>
 Date: Thu, 21 Nov 2024 14:49:53 +0100
-Subject: [PATCH 015/103] i2c: ocores: Support little-endian register accesses
+Subject: [PATCH 015/110] i2c: ocores: Support little-endian register accesses
  for the GRLIB port
 
 Add support for 32-bit little-endian register accesses for the GRLIB

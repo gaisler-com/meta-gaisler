@@ -1,7 +1,7 @@
-From e43a4b958f6dc9c29a65264cbc7039b0c5e71282 Mon Sep 17 00:00:00 2001
+From c2d791e44884025e44331ab255d723f40733f47c Mon Sep 17 00:00:00 2001
 From: Arun Muthusamy <arun.muthusamy@gaisler.com>
 Date: Fri, 28 Mar 2025 09:38:06 +0100
-Subject: [PATCH 045/103] net: greth: Cleanup MDIO bus and PHY on remove
+Subject: [PATCH 045/110] net: greth: Cleanup MDIO bus and PHY on remove
 
 Signed-off-by: Arun Muthusamy <arun.muthusamy@gaisler.com>
 ---

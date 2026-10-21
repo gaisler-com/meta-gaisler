@@ -1,7 +1,7 @@
-From 47d5b1f8e34410da4787b7782f5bd7ac316dfed6 Mon Sep 17 00:00:00 2001
+From 7f16b58fcbea9386959c5877331e87497bb10e0e Mon Sep 17 00:00:00 2001
 From: Daniel Hellstrom <daniel@gaisler.com>
 Date: Wed, 2 Jun 2021 11:10:56 +0200
-Subject: [PATCH 095/103] can: grcan: Add clock handling
+Subject: [PATCH 095/110] can: grcan: Add clock handling
 
 Add clock handling and add error messages for missing 'freq' DT property.
 

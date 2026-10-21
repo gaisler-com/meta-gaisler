@@ -1,7 +1,7 @@
 From 028017650fd6399a91a474372b4c5813201b4087 Mon Sep 17 00:00:00 2001
 From: Ludwig Rydberg <ludwig.rydberg@gaisler.com>
 Date: Thu, 28 Nov 2024 14:50:46 +0100
-Subject: [PATCH 021/103] spi: spi-fsl-spi: Add option to ignore SPI_SEL input
+Subject: [PATCH 021/110] spi: spi-fsl-spi: Add option to ignore SPI_SEL input
  signal
 
 Add option to specify the igsel mode of the the spi controller.

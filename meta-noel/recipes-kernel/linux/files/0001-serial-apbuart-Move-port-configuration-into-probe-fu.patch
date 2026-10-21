@@ -1,7 +1,7 @@
 From a644e76a411dfc1751d9eb31365426c50cd209e1 Mon Sep 17 00:00:00 2001
 From: Daniel Cederman <cederman@gaisler.com>
 Date: Sat, 24 Oct 2020 10:32:34 +0200
-Subject: [PATCH 001/103] serial: apbuart: Move port configuration into probe
+Subject: [PATCH 001/110] serial: apbuart: Move port configuration into probe
  function
 
 Return error if trying to setup console before ports have been configured.

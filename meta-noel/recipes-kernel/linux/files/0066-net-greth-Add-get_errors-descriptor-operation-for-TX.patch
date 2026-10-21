@@ -1,7 +1,7 @@
-From d706090bd6b1da660fab7229b9668fd69423e662 Mon Sep 17 00:00:00 2001
+From 1df9f4b0ee6b93d53b9e76907f0ae83e366e21fc Mon Sep 17 00:00:00 2001
 From: Ludwig Rydberg <ludwig.rydberg@gaisler.com>
 Date: Tue, 9 Dec 2025 18:55:40 +0100
-Subject: [PATCH 066/103] net: greth: Add get_errors() descriptor operation for
+Subject: [PATCH 066/110] net: greth: Add get_errors() descriptor operation for
  TX
 
 Let the common code use the get_errors() of the hwif when checking

@@ -1,7 +1,7 @@
-From 59ba6288f081516046ecb5e96fce11fbaf1537ec Mon Sep 17 00:00:00 2001
+From 1ff85a6b3eed11d859610c0d8e8e2ef015a3a39f Mon Sep 17 00:00:00 2001
 From: Ludwig Rydberg <ludwig.rydberg@gaisler.com>
 Date: Tue, 4 Mar 2025 14:07:50 +0100
-Subject: [PATCH 090/103] net: mdio: Introduce fwnode_register_mdiobus()
+Subject: [PATCH 090/110] net: mdio: Introduce fwnode_register_mdiobus()
 
 Adds a fwnode based register function based of_register_mdiobus().
 The function register a mdiobus including probing and registration of PHY

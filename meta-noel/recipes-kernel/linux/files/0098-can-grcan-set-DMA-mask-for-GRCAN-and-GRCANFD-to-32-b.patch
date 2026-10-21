@@ -1,7 +1,7 @@
-From e8369d5d875f7fea1bb52bc49a577bfc2b095acb Mon Sep 17 00:00:00 2001
+From 278d332db5099f559de493873501a72b1dbf2913 Mon Sep 17 00:00:00 2001
 From: Daniel Hellstrom <daniel@gaisler.com>
 Date: Mon, 7 Jun 2021 15:06:14 +0200
-Subject: [PATCH 098/103] can: grcan: set DMA mask for GRCAN and GRCANFD to
+Subject: [PATCH 098/110] can: grcan: set DMA mask for GRCAN and GRCANFD to
  32-bit
 
 Signed-off-by: Arun Muthusamy <arun.muthusamy@gaisler.com>

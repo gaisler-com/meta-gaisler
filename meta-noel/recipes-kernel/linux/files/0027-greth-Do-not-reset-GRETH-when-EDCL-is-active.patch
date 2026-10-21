@@ -1,7 +1,7 @@
-From 1748db91a21cf925ae6ca3303f01b57b09f30509 Mon Sep 17 00:00:00 2001
+From a5f0eb605c063c953140cf64930a4942978025cd Mon Sep 17 00:00:00 2001
 From: Andreas Larsson <andreas@gaisler.com>
 Date: Wed, 20 Sep 2017 14:34:30 +0200
-Subject: [PATCH 027/103] greth: Do not reset GRETH when EDCL is active
+Subject: [PATCH 027/110] greth: Do not reset GRETH when EDCL is active
 
 "Active" is defined as the EDCL available, EDCL not disabled and kernel
 module parameter greth_edcl is not set to 0.

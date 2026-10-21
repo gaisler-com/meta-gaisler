@@ -1,7 +1,7 @@
-From 6bda3a4a6d8731755f4090c461457575b841ff7a Mon Sep 17 00:00:00 2001
+From 8e9fab4a13beb28b88332710d6015f318d636dc4 Mon Sep 17 00:00:00 2001
 From: Ludwig Rydberg <ludwig.rydberg@gaisler.com>
 Date: Fri, 14 Feb 2025 09:04:45 +0100
-Subject: [PATCH 038/103] net: greth: Drop of references from functions and
+Subject: [PATCH 038/110] net: greth: Drop of references from functions and
  variables
 
 Remove "of" from a couple of internal functions and variables to clarify

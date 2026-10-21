@@ -1,7 +1,7 @@
-From 4b608d56d7bd032d47de67ecca45973efc66fef6 Mon Sep 17 00:00:00 2001
+From fc3e6d5f41d9529b084a131dfb984e28550a4134 Mon Sep 17 00:00:00 2001
 From: Ludwig Rydberg <ludwig.rydberg@gaisler.com>
 Date: Tue, 4 Mar 2025 11:19:44 +0100
-Subject: [PATCH 089/103] net: mdio: Allow registering PHYs from software nodes
+Subject: [PATCH 089/110] net: mdio: Allow registering PHYs from software nodes
 
 fwnode_mdiobus_register_phy() now registers PHYs from both Device Tree
 and software nodes. Previously, it only handled Device Tree nodes.

@@ -1,7 +1,7 @@
-From 14765d938c4b3efeadea526e789b0b8c55515140 Mon Sep 17 00:00:00 2001
+From 42e7d60add657ddc6c51445ee62444aae8e0c0ac Mon Sep 17 00:00:00 2001
 From: Ludwig Rydberg <ludwig.rydberg@gaisler.com>
 Date: Mon, 8 Dec 2025 09:00:17 +0100
-Subject: [PATCH 093/103] net: greth: Use fwnode for external phy handling
+Subject: [PATCH 093/110] net: greth: Use fwnode for external phy handling
 
 Make mdio init handling generic by using fwnode`s instead of
 device nodes.
@@ -12,7 +12,7 @@ Signed-off-by: Ludwig Rydberg <ludwig.rydberg@gaisler.com>
  1 file changed, 41 insertions(+), 38 deletions(-)
 
 diff --git a/drivers/net/ethernet/aeroflex/greth_main.c b/drivers/net/ethernet/aeroflex/greth_main.c
-index 5aa8858ff268..ab8261443042 100644
+index a93fae00d898..0fbc2d13ea46 100644
 --- a/drivers/net/ethernet/aeroflex/greth_main.c
 +++ b/drivers/net/ethernet/aeroflex/greth_main.c
 @@ -39,6 +39,7 @@
