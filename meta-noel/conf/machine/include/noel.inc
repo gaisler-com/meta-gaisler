@@ -1,6 +1,6 @@
 require noel-tunes.inc
 
-PREFERRED_PROVIDER_virtual/kernel = "linux-noel"
+PREFERRED_PROVIDER_virtual/kernel = "linux-gaisler"
 KERNEL_IMAGETYPE = "Image"
 
 RISCV_SBI_PLAT ?= "generic"
