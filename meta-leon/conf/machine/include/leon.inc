@@ -7,7 +7,7 @@ GAISLER_TARGET = "leon"
 # so recipes can key on ":leon" instead of listing each machine.
 MACHINEOVERRIDES =. "leon:"
 
-PREFERRED_PROVIDER_virtual/kernel = "linux-leon"
+PREFERRED_PROVIDER_virtual/kernel = "linux-gaisler"
 
 # glibc builds its static start files as PIC when gcc defaults to PIE.
 GCCPIE = ""
