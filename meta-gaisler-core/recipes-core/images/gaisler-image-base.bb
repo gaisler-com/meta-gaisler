@@ -7,6 +7,7 @@ IMAGE_INSTALL += " \
     packagegroup-core-boot \
     packagegroup-gaisler   \
 "
+require recipes-core/images/start-syslog.inc
 ROOTFS_POSTPROCESS_COMMAND += "start_loopback_without_networking;"
 start_loopback_without_networking() {
     grep -q '/etc/init.d/networking start' ${IMAGE_ROOTFS}${sysconfdir}/inittab || \
