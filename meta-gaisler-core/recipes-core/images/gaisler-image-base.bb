@@ -5,7 +5,7 @@ require recipes-core/images/core-image-minimal.bb
 
 IMAGE_INSTALL += " \
     packagegroup-core-boot \
-    packagegroup-gaisler   \
+    ${@bb.utils.contains('DISTRO_FEATURES', 'grlib-user', 'packagegroup-gaisler', '', d)} \
 "
 require recipes-core/images/start-syslog.inc
 ROOTFS_POSTPROCESS_COMMAND += "start_loopback_without_networking;"
