@@ -9,7 +9,6 @@ header:
 # Results go to gdb-results/; a re-run skips shards that already have output.
 # One suite by hand: cd gdb-*/gdb/testsuite && ./gdb-execute-test.sh gdb.base
 #
-# Repeats dev.yml's ptest enablement so it can be composed without it.
 local_conf_header:
   gdb-ptest: |
     DISTRO_FEATURES:append = " ptest"
