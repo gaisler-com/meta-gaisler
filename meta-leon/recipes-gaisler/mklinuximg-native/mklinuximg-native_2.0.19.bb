@@ -5,10 +5,7 @@ LIC_FILES_CHKSUM = "file://${COREBASE}/meta/files/common-licenses/GPL-2.0-only;m
 
 inherit native
 
-FILESEXTRAPATHS:prepend := "${THISDIR}/files:"
-
-SRC_URI = "https://download.gaisler.com/anonftp/linux/linux-2.6/kernel/mklinuximg-${PV}.tar.bz2 \
-           file://0002-Fixed-build-pseudo-abort-caused-by-temp-dir-usage.patch"
+SRC_URI = "https://download.gaisler.com/anonftp/linux/linux-2.6/kernel/mklinuximg-${PV}.tar.bz2"
 SRC_URI[sha256sum] = "870920aeb79bc9ddadc583f65934fa7b1c6a75bd6814d4beb8aecce6299963b9"
 
 S = "${UNPACKDIR}/mklinuximg-${PV}"
