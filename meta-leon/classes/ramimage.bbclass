@@ -8,13 +8,16 @@ do_image_ramimage[depends] += "virtual/kernel:do_deploy"
 
 DEPENDS += "mklinuximg-native virtual/cross-cc"
 
-# RAM start address compiled into the loader as CONFIG_RAM_START. This is
-# mklinuximg's own default; boards whose memory starts elsewhere set it in
-# their machine config.
 GAISLER_MKLINUXIMG_BASE ?= "0x40000000"
+GAISLER_MKLINUXIMG_BASE[doc] = "Linux Base Address. Optional physical base address. \
+The Linux kernel will be placed at this address in main memory. \
+The default is 0x40000000."
 GAISLER_MKLINUXIMG_CMDLINE ?= "${CMDLINE_CONSOLE}"
+GAISLER_MKLINUXIMG_CMDLINE[doc] = "Commandline to pass to the kernel"
 GAISLER_MKLINUXIMG_XML ?= ""
+GAISLER_MKLINUXIMG_XML[doc] = "XML file with device tree additions"
 GAISLER_MKLINUXIMG_ARGS ?= ""
+GAISLER_MKLINUXIMG_ARGS[doc] = "Additional arguments to pass to the mklinuximg call"
 
 do_image_ramimage[file-checksums] += "${@'${GAISLER_MKLINUXIMG_XML}:True' if d.getVar('GAISLER_MKLINUXIMG_XML') else ''}"
 
