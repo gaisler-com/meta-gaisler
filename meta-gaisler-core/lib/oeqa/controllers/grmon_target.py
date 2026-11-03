@@ -5,11 +5,10 @@ import pexpect
 
 from functools import wraps
 from pexpect.exceptions import ExceptionPexpect
+from oeqa.core.target.ssh import OESSHTarget
 
 GRMON_PROMPT = "grmon4>"
 LINUX_LOGIN  = "noel64 login: "
-LINUX_PROMPT = "root@noel64:~#"
-LINUX_USER   = "root"
 
 # A boot that prints one of these has failed. GRMON's prompt means it
 # stopped the CPUs.
@@ -25,12 +24,6 @@ BOOT_FAILURES = [
 class GrmonProcessException(Exception):
     pass
 
-class GrmonTimeoutException(Exception):
-    pass
-
-class GrmonExitException(Exception):
-    pass
-
 class GrmonBootException(Exception):
     pass
 
@@ -44,26 +37,12 @@ def handle_spawn_exception(func):
             raise GrmonProcessException(e)
     return wrapper
 
-def handle_expect_exception(func):
-    @wraps(func)
-    def wrapper(self, *args, **kwargs):
-        try:
-            return func(self, *args, **kwargs)
-        except pexpect.TIMEOUT:
-            self.logger.error(f'{func.__name__} timed out and the last output is: {repr(self.child.before[-50:])}')
-            raise GrmonTimeoutException(f'{func.__name__} timed out.')
-        except pexpect.EOF:
-            self.logger.error(f'{func.__name__} process exited unexpectedly and the last output is: {repr(self.child.before[-50:])}')
-            raise GrmonExitException(f'{func.__name__} process exited unexpectedly')
-    return wrapper
-
-class GrmonTarget:
-    ''' Yocto NOEL-V test target using pexpect to drive GRMON '''
+class GrmonTarget(OESSHTarget):
+    ''' Yocto test target booted by GRMON, with commands over SSH '''
 
     def __init__(self, logger, target_ip, server_ip, bootlog, **kwargs):
-        self.logger    = logger
+        super().__init__(logger, target_ip, server_ip, **kwargs)
         self.child     = None
-        self.ip = target_ip
         self.bootlog = bootlog
 
         self.grmon_ip = os.environ.get("GRMON_TARGET_IP", "")
@@ -88,7 +67,6 @@ class GrmonTarget:
 
         self._spawned  = False
         self._booted   = False
-        self._loggedin = False
 
     @handle_spawn_exception
     def _spawn(self):
@@ -110,6 +88,13 @@ class GrmonTarget:
         self.child.logfile_read = open(self.bootlog, 'w')
         self._spawned = True
 
+    def _boot_failed(self, what):
+        self.child.logfile_read.flush()
+        with open(self.bootlog) as f:
+            tail = "".join(f.readlines()[-20:])
+        raise GrmonBootException(
+            f"Boot failed: {what}. Last lines of {self.bootlog}:\n{tail}")
+
     def _wait_for_login(self, timeout=500):
         ''' Wait for Linux login prompt after board boots.'''
 
@@ -118,10 +103,6 @@ class GrmonTarget:
                                 + BOOT_FAILURES, timeout=timeout)
         if idx == 0:
             self._booted = True
-            try:
-                self.child.expect(LINUX_LOGIN, timeout=5)
-            except pexpect.TIMEOUT:
-                self.logger.info("No second prompt — proceeding")
             return
 
         if idx == 1:
@@ -132,36 +113,19 @@ class GrmonTarget:
             what = BOOT_FAILURES[idx - 3]
             # Read the rest of the kernel's report into the log.
             self.child.expect([pexpect.TIMEOUT, pexpect.EOF], timeout=5)
-        self.child.logfile_read.flush()
-        with open(self.bootlog) as f:
-            tail = "".join(f.readlines()[-20:])
-        raise GrmonBootException(
-            f"Boot failed: {what}. Last lines of {self.bootlog}:\n{tail}")
+        self._boot_failed(what)
 
-    @handle_expect_exception
-    def _login(self, timeout=30):
-        ''' Login as root. '''
+    def _wait_for_ssh(self, timeout=300):
+        ''' Wait for the SSH server, which may still create its host key. '''
 
-        login_username = LINUX_USER + '\r'
-        self.logger.info(f"SENDING: {login_username}")
-        self.child.send(login_username)
-        time.sleep(0.5)
-
-        idx = self.child.expect([
-            LINUX_PROMPT,
-            "Login incorrect",
-            LINUX_LOGIN,
-            ], timeout=timeout)
-
-        if idx == 0:
-            self._loggedin = True
-
-        elif idx == 1:
-            raise GrmonExitException("Login incorrect")
-
-        elif idx == 2:
-            self.logger.warning(f'before : {repr(self.child.before)}')
-            raise GrmonExitException("Back at login prompt")
+        self.logger.info(f"Waiting for SSH on {self.ip}...")
+        end = time.time() + timeout
+        while time.time() < end:
+            status, _ = self.run("true", timeout=10, ignore_ssh_fails=True)
+            if status == 0:
+                return
+            time.sleep(5)
+        self._boot_failed(f"no SSH on {self.ip} after {timeout} s")
 
     def _is_running(self):
         return self.child is not None and self.child.isalive()
@@ -169,7 +133,7 @@ class GrmonTarget:
     def start(self, params=None, runqemuparams=None, **kwargs):
         self._spawn()
         self._wait_for_login()
-        self._login()
+        self._wait_for_ssh()
         self.logger.info("Target ready for commands")
 
     def stop(self):
@@ -183,15 +147,6 @@ class GrmonTarget:
             self.child.logfile_read.close()
             return
         try:
-            if self._loggedin:
-                self.logger.info("Send 'exit' to logout...")
-                self.child.send('exit\r')
-                try:
-                    self.child.expect(LINUX_LOGIN, timeout=10)
-                    self.logger.info("Logged out")
-                except (pexpect.TIMEOUT, pexpect.EOF):
-                    self.logger.warning("Could not logout cleanly")
-
             if self._booted:
                 self.logger.info("Send Ctrl+C...")
                 self.child.sendcontrol('c')
@@ -220,29 +175,3 @@ class GrmonTarget:
             self.child.close()
             self.child.logfile_read.close()
             self.logger.info("GRMON stopped")
-
-    def run(self, cmd, timeout=30, raw=False):
-        ''' Run shell on target '''
-        if not self._is_running():
-            self.logger.error("GRMON process is not running")
-            return False, ""
-
-        self.logger.info(f'Running: {cmd}')
-        self.child.send(cmd + '\r')
-
-        try:
-            self.child.expect(LINUX_PROMPT, timeout=timeout)
-        except pexpect.TIMEOUT:
-            self.logger.error(f'Command "{cmd}" timed out')
-            raise GrmonTimeoutException(f'Command "{cmd}" timed out')
-        except pexpect.EOF:
-            raise GrmonExitException(f'Process exited during "{cmd}"')
-
-        output = self.child.before.strip()
-        lines  = output.splitlines()
-        if lines and cmd in lines[0]:
-            output = "\n".join(lines[1:]).strip()
-
-        self.logger.info(f'Output: {output}')
-        status = 1 if "error" in output.lower() else 0
-        return status, output
