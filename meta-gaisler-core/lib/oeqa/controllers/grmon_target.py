@@ -65,8 +65,6 @@ class GrmonTarget:
         self.ip = target_ip
         self.bootlog = bootlog
 
-        os.environ['PATH'] = f"/usr/bin:/bin:/usr/sbin:/sbin:{os.environ.get('PATH', '')}"
-
         self.grmon_ip = os.environ.get("GRMON_TARGET_IP", "")
         if not self.grmon_ip:
             raise ValueError("Environment variable GRMON_TARGET_IP is not set")
