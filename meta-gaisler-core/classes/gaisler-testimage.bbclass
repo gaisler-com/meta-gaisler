@@ -1,6 +1,6 @@
 TEST_TARGET    = "GrmonTarget"
 TEST_TARGET_IP ??= ""
-TEST_SUITES    = "ping ssh noel_system_test"
+TEST_SUITES    = "ping ssh gaisler_system_test"
 export TEST_TARGET_IP
 export GRMON_TARGET_IP ??= ""
 export GRMON_BIN ??= "grmon"
