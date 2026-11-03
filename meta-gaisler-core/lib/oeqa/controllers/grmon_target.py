@@ -7,8 +7,8 @@ from functools import wraps
 from pexpect.exceptions import ExceptionPexpect
 from oeqa.core.target.ssh import OESSHTarget
 
-GRMON_PROMPT = "grmon4>"
-LINUX_LOGIN  = "noel64 login: "
+GRMON_PROMPT = r"grmon\d+>"
+LINUX_LOGIN  = " login:"
 
 # A boot that prints one of these has failed. GRMON's prompt means it
 # stopped the CPUs.
@@ -110,7 +110,7 @@ class GrmonTarget(OESSHTarget):
         elif idx == 2:
             what = "GRMON exited"
         else:
-            what = BOOT_FAILURES[idx - 3]
+            what = self.child.after
             # Read the rest of the kernel's report into the log.
             self.child.expect([pexpect.TIMEOUT, pexpect.EOF], timeout=5)
         self._boot_failed(what)
