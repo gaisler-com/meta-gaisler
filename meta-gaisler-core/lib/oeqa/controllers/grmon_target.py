@@ -53,13 +53,13 @@ class GrmonTarget(OESSHTarget):
         if not self.grmon_bin:
             raise ValueError("Environment variable GRMON_BIN is not set")
 
-        self.elf       = os.environ.get("GRMON_ELF", "")
-        if not self.elf:
-            raise ValueError("Environment variable GRMON_ELF is not set")
-
-        self.dtb = os.environ.get("GRMON_BOARD_DTB", "")
-        if not os.path.exists(self.dtb):
-            raise FileNotFoundError(f"DTB file not found: {self.dtb}")
+        self.load = os.environ.get("GRMON_LOAD", "")
+        if not self.load:
+            raise ValueError("Environment variable GRMON_LOAD is not set")
+        for cmd in self.load.split(';'):
+            words = cmd.split()
+            if words and words[0] in ("dtb", "load") and not os.path.isfile(words[-1]):
+                raise FileNotFoundError(f"GRMON_LOAD: {cmd.strip()}: file not found")
 
         if "GRMON_OPTIONS" not in os.environ:
             raise ValueError("Environment variable GRMON_OPTIONS is not set")
@@ -74,8 +74,7 @@ class GrmonTarget(OESSHTarget):
                 "-eth", self.grmon_ip,
                 *self.options,
                 "-u",
-                "-e", f"dtb {self.dtb}",
-                "-e", f"load {self.elf};run",
+                "-e", self.load,
                 ]
         self.logger.info(f"Starting GRMON: {shlex.join([self.grmon_bin, *cmd_args])}")
         self.child = pexpect.spawn(

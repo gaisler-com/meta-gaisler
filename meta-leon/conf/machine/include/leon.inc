@@ -29,3 +29,4 @@ MACHINE_EXTRA_RRECOMMENDS += " kernel-modules"
 
 # --- GRMON (testimage) ---
 GRMON_OPTIONS ?= "-nb"
+GRMON_LOAD ?= "load ${DEPLOY_DIR_IMAGE}/${@os.path.basename(d.getVar('GAISLER_MKLINUXIMG_RAMIMAGE') or '')}; run"

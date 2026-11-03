@@ -25,3 +25,4 @@ MACHINE_EXTRA_RRECOMMENDS += " kernel-modules"
 
 # --- GRMON (testimage) ---
 GRMON_OPTIONS ?= "-nswb"
+GRMON_LOAD ?= "dtb ${GRMON_BOARD_DTB}; load ${DEPLOY_DIR_IMAGE}/fw_payload.elf; run"
