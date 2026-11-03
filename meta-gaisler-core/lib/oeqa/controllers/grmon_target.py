@@ -40,7 +40,6 @@ def handle_spawn_exception(func):
             return func(self, *args, **kwargs)
         except ExceptionPexpect as e:
             self.logger.error(f'Failed to spawn GRMON: {e}')
-            self.logger.error(f'Last output before timeout: {repr(self.child.before[-500:])}')
             raise GrmonProcessException(e)
     return wrapper
 
