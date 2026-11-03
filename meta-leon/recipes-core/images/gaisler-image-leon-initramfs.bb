@@ -1,16 +1,13 @@
-SUMMARY = "Frontgrade Gaisler LEON minimal initramfs image"
+SUMMARY = "Frontgrade Gaisler LEON initramfs image"
 LICENSE = "MIT"
 
 require recipes-core/images/gaisler-image-base.bb
 
-# A real init system: busybox init + inittab + boot scripts + console setup
-PACKAGE_INSTALL += " ${ROOTFS_BOOTSTRAP_INSTALL}"
 IMAGE_LINGUAS = ""
 IMAGE_FSTYPES = "${INITRAMFS_FSTYPES}"
 IMAGE_NAME_SUFFIX = ""
 
-PACKAGE_INSTALL:append = " packagegroup-gaisler-boot"
-PACKAGE_INSTALL:append = " ${IMAGE_INSTALL}"
+IMAGE_INSTALL += "packagegroup-gaisler-boot"
 inherit core-image
 
 IMAGE_ROOTFS_SIZE = "8192"

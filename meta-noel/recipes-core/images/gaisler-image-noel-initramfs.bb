@@ -1,10 +1,8 @@
-SUMMARY = "Gaisler NOEL-V minimal initramfs image"
+SUMMARY = "Gaisler NOEL-V initramfs image"
 LICENSE = "MIT"
 
 require recipes-core/images/gaisler-image-base.bb
 
-# A real init system: busybox init + inittab + boot scripts + console setup
-PACKAGE_INSTALL += " ${ROOTFS_BOOTSTRAP_INSTALL}"
 IMAGE_LINGUAS = ""
 IMAGE_FSTYPES = "${INITRAMFS_FSTYPES}"
 IMAGE_NAME_SUFFIX = ""
@@ -16,8 +14,7 @@ python () {
       d.appendVarFlag('do_build', 'depends', ' opensbi:do_deploy')
 }
 
-PACKAGE_INSTALL:append = " packagegroup-gaisler-boot"
-PACKAGE_INSTALL:append = " ${IMAGE_INSTALL}"
+IMAGE_INSTALL += "packagegroup-gaisler-boot"
 inherit core-image
 
 IMAGE_ROOTFS_SIZE = "8192"
