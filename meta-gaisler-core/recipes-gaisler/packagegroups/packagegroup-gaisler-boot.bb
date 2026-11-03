@@ -3,6 +3,6 @@ SUMMARY = "Gaisler base boot package set"
 inherit packagegroup
 
 RDEPENDS:${PN} = "\
-    init-ifupdown \
+    ${@bb.utils.contains('DISTRO_FEATURES', 'network-init', 'init-ifupdown', '', d)} \
     busybox-udhcpc \
     "
