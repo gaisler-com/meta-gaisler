@@ -5,6 +5,7 @@ require recipes-core/images/core-image-minimal.bb
 
 IMAGE_INSTALL += " \
     packagegroup-core-boot \
+    kernel-modules \
     ${@bb.utils.contains('DISTRO_FEATURES', 'grlib-user', 'packagegroup-gaisler', '', d)} \
 "
 require recipes-core/images/start-syslog.inc
