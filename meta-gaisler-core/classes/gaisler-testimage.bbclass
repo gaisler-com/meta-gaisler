@@ -6,6 +6,7 @@ export GRMON_TARGET_IP ??= ""
 export GRMON_BIN       ??= "/gsl/tools/bin64/grmon"
 export GRMON_ELF       ??= "${DEPLOY_DIR_IMAGE}/fw_payload.elf"
 export GRMON_BOARD_DTB
+export GRMON_OPTIONS
 
 inherit python3-dir
 

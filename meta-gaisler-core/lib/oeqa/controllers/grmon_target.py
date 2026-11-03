@@ -1,4 +1,5 @@
 import os
+import shlex
 import time
 import pexpect
 
@@ -81,6 +82,9 @@ class GrmonTarget:
         if not os.path.exists(self.dtb):
             raise FileNotFoundError(f"DTB file not found: {self.dtb}")
 
+        if "GRMON_OPTIONS" not in os.environ:
+            raise ValueError("Environment variable GRMON_OPTIONS is not set")
+        self.options = shlex.split(os.environ["GRMON_OPTIONS"])
 
         self._spawned  = False
         self._booted   = False
@@ -90,11 +94,12 @@ class GrmonTarget:
     def _spawn(self):
         cmd_args = [
                 "-eth", self.grmon_ip,
-                "-nb",
+                *self.options,
                 "-u",
                 "-e", f"dtb {self.dtb}",
                 "-e", f"load {self.elf};run",
                 ]
+        self.logger.info(f"Starting GRMON: {shlex.join([self.grmon_bin, *cmd_args])}")
         self.child = pexpect.spawn(
                 self.grmon_bin,
                 args=cmd_args,
@@ -162,7 +167,6 @@ class GrmonTarget:
         return self.child is not None and self.child.isalive()
 
     def start(self, params=None, runqemuparams=None, **kwargs):
-        self.logger.info(f"Starting GRMON: {self.grmon_bin} -eth {self.grmon_ip} -nb -u -e 'dtb {self.dtb}' -e 'load {self.elf};run'")
         self._spawn()
         self._wait_for_login()
         self._login()

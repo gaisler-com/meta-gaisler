@@ -26,3 +26,6 @@ INITRAMFS_FSTYPES      = "cpio.gz"
 MACHINE_FEATURES = "serial"
 MACHINE_FEATURES_OPTED_OUT = "rtc"
 MACHINE_EXTRA_RRECOMMENDS += " kernel-modules"
+
+# --- GRMON (testimage) ---
+GRMON_OPTIONS ?= "-nb"

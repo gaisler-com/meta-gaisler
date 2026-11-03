@@ -22,3 +22,6 @@ require conf/machine/include/gaisler-console.inc
 MACHINE_FEATURES = "serial"
 MACHINE_FEATURES:remove = "rtc"
 MACHINE_EXTRA_RRECOMMENDS += " kernel-modules"
+
+# --- GRMON (testimage) ---
+GRMON_OPTIONS ?= "-nswb"
