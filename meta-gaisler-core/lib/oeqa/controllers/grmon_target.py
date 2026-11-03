@@ -46,10 +46,11 @@ def handle_expect_exception(func):
 class GrmonTarget:
     ''' Yocto NOEL-V test target using pexpect to drive GRMON '''
 
-    def __init__(self, logger, target_ip, server_ip, **kwargs):
+    def __init__(self, logger, target_ip, server_ip, bootlog, **kwargs):
         self.logger    = logger
         self.child     = None
         self.ip = target_ip
+        self.bootlog = bootlog
 
         os.environ['PATH'] = f"/usr/bin:/bin:/usr/sbin:/sbin:{os.environ.get('PATH', '')}"
 
@@ -90,6 +91,7 @@ class GrmonTarget:
                 timeout=120,
                 echo=False,
                 )
+        self.child.logfile_read = open(self.bootlog, 'w')
         self._spawned = True
 
     @handle_expect_exception
@@ -162,6 +164,7 @@ class GrmonTarget:
         if not self._is_running():
             self.logger.warning("GRMON already stopped")
             self.child.close()
+            self.child.logfile_read.close()
             return
         try:
             if self._loggedin:
@@ -199,6 +202,7 @@ class GrmonTarget:
 
         finally:
             self.child.close()
+            self.child.logfile_read.close()
             self.logger.info("GRMON stopped")
 
     def run(self, cmd, timeout=30, raw=False):
