@@ -7,7 +7,7 @@ env:
   GRMON_BOARD_DTB:
 local_conf_header:
   image-settings: |
-    IMAGE_CLASSES += "testimage noel-testimage"
+    IMAGE_CLASSES += "testimage gaisler-testimage"
   testimage-settings: |
     TEST_TARGET_IP = "10.10.12.56"
     GRMON_TARGET_IP = "10.10.12.120"
