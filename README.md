@@ -26,6 +26,10 @@ meta-gaisler-core holds the GRLIB driver support and what the LEON and
 NOEL-V layers share. meta-leon adds the LEON machines and meta-noel the
 NOEL-V machines. Each layer has a README of its own.
 
+A build that only needs a driver for a certain GRLIB IP core adds
+meta-gaisler-core alone. Its README describes how another kernel uses
+the drivers.
+
 ## Dependencies
 
 The layers depend on bitbake and openembedded-core.
@@ -66,6 +70,15 @@ GRLIB drivers and tools, and debugging tools.
 
 ```
 kas build kas/dev-leon.yml
+```
+
+They select the drivers of the GRLIB driver package through
+`kas/features/grlib-drvpkg.yml`. Export `GAISLER_GRLIB_DRIVERS` in the
+shell to select others. kas adds them to the drivers the machine names,
+and an entry such as `spw=n` turns one off.
+
+```
+GAISLER_GRLIB_DRIVERS="grspfi" kas build kas/dev-leon.yml
 ```
 
 ### Logging in
