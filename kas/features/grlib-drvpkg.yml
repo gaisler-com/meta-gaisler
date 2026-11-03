@@ -1,0 +1,9 @@
+header:
+  version: 14
+# The drivers of the GRLIB driver package to build. Export
+# GAISLER_GRLIB_DRIVERS in your shell to build others.
+env:
+  GAISLER_GRLIB_DRIVERS: "spw spwrouter grspfi"
+local_conf_header:
+  grlib_drvpkg: |
+    GRLIB_KERNEL_DRIVERS:append = " ${GAISLER_GRLIB_DRIVERS}"

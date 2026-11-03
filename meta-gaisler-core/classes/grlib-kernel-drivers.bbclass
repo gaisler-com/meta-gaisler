@@ -14,7 +14,20 @@ def grlib_kernel_drivers(d):
         if mode not in ('y', 'm', 'n'):
             bb.fatal(f"GRLIB_KERNEL_DRIVERS: {entry}: the mode must be y, m or n")
         drivers[name] = mode
+    # Without the package in the tree, its drivers have no symbols to
+    # turn off.
+    package = d.getVar('GRLIB_DRVPKG_DRIVERS').split()
+    modes = [mode for name, mode in drivers.items() if name in package]
+    if 'y' in modes or 'm' in modes:
+        drivers['drvpkg'] = 'y' if 'y' in modes else 'm'
+    else:
+        for name in package:
+            drivers.pop(name, None)
     return drivers
+
+require recipes-gaisler/grlib-drvpkg/include/grlib-drvpkg-src.inc
+GRLIB_DRVPKG_DRIVERS = "spw spwrouter grspfi"
+GRLIB_DRVPKG_DIR ?= "${UNPACKDIR}/grlib-linux-drvpkg-${GRLIB_DRV_PV}/kernel/drivers/grlib"
 
 def grlib_kernel_drivers_fragments(d):
     drivers = grlib_kernel_drivers(d)
@@ -27,12 +40,13 @@ def grlib_kernel_drivers_fragment(d, name):
 # @MODE@. Take the fragments from the unpacked directory as kernel features.
 SRC_URI:append = " file://gaisler-grlib;type=kmeta"
 KERNEL_FEATURES:append = " ${@' '.join(f'{name}.cfg' for name in grlib_kernel_drivers_fragments(d))}"
+SRC_URI:append = " ${@'${GRLIB_DRVPKG_URI}' if 'drvpkg' in grlib_kernel_drivers(d) else ''}"
 
 python () {
     if not bb.data.inherits_class('kernel-yocto', d):
         bb.fatal(f"grlib-kernel-drivers: {d.getVar('PN')} does not inherit kernel-yocto, which applies the fragments")
     fragments = d.expand('${GRLIB_KERNEL_DRIVERS_DIR}/gaisler-grlib')
-    known = sorted(f[:-len('.cfg')] for f in os.listdir(fragments) if f not in ('modules.cfg',))
+    known = sorted(f[:-len('.cfg')] for f in os.listdir(fragments) if f not in ('modules.cfg', 'drvpkg.cfg'))
     for entry in d.getVar('GRLIB_KERNEL_DRIVERS').split():
         name = entry.partition('=')[0]
         if name not in known:
@@ -56,6 +70,29 @@ python do_unpack:append () {
             f.write(''.join(f'{line}\n' for line in lines))
 }
 do_unpack[vardeps] += "GRLIB_KERNEL_DRIVERS"
+
+grlib_drvpkg_inject() {
+    ktree="$1"
+
+    rm -rf "${ktree}/drivers/grlib"
+    cp -r "${GRLIB_DRVPKG_DIR}" "${ktree}/drivers/grlib"
+
+    grlib_drvpkg_kernel_fixup "${ktree}"
+
+    if ! grep -q 'drivers/grlib/Kconfig' "${ktree}/drivers/Kconfig"; then
+        sed -i '/^endmenu/i source "drivers/grlib/Kconfig"\n' "${ktree}/drivers/Kconfig"
+    fi
+
+    if ! grep -q 'obj-$(CONFIG_GRLIB_DRVPKG) += grlib/' "${ktree}/drivers/Makefile"; then
+        echo 'obj-$(CONFIG_GRLIB_DRVPKG) += grlib/' >> "${ktree}/drivers/Makefile"
+    fi
+}
+
+do_patch:append() {
+    if [ -n "${@grlib_kernel_drivers(d).get('drvpkg', '')}" ]; then
+        grlib_drvpkg_inject "${S}"
+    fi
+}
 
 # kernel-yocto's audit only warns. At KCONF_AUDIT_LEVEL 1 it warns only
 # for the symbols it classifies as important.

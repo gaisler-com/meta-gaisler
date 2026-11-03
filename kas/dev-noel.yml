@@ -4,5 +4,5 @@ header:
     - kas/noel.yml
     - kas/features/network-static.yml
     - kas/features/grlib-user.yml
-    - kas/features/grlib-builtin.yml
+    - kas/features/grlib-drvpkg.yml
     - kas/features/dev.yml

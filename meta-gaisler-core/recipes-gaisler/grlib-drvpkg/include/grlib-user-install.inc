@@ -4,16 +4,14 @@ LICENSE = "CLOSED"
 
 FILESEXTRAPATHS:prepend := "${THISDIR}/files:"
 
-GRLIB_DRV_PV = "1.4.0"
+require recipes-gaisler/grlib-drvpkg/include/grlib-drvpkg-src.inc
 
 SRC_URI:append = " \
-    https://download.gaisler.com/anonftp/linux/linux-2.6/kernel/grlib-linux-drvpkg-${GRLIB_DRV_PV}.tar.bz2;name=grlib \
+    ${GRLIB_DRVPKG_URI} \
     file://0001-grlib-user-Provide-LD_FLAGS-when-linking-user-applic.patch \
 "
 
-SRC_URI[grlib.sha256sum] = "44b0e3b1d7887117c2c3a5802c1875a712cbf8a0745d7afd222d746997885ee6"
-
-S = "${UNPACKDIR}/grlib-linux-drvpkg-${PV}"
+S = "${UNPACKDIR}/grlib-linux-drvpkg-${GRLIB_DRV_PV}"
 
 EXTRA_OEMAKE += "CC='${CC}' CFLAGS='${CFLAGS}' LDFLAGS='${LDFLAGS}'"
 

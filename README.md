@@ -49,10 +49,6 @@ distribution can include `conf/distro/gaisler.conf` in the same way.
 The layers add these distribution features.
 
 - `grlib-user` installs the GRLIB user tools in the image.
-- `grlib-builtin` builds the drivers of the GRLIB driver package into
-  the kernel.
-- `grlib-modules` builds the drivers of the GRLIB driver package as
-  modules.
 - `network-init` installs the networking init script.
 - `network-config` sets up the network from `GAISLER_ETH_MODE` and
   starts it at boot. `GAISLER_ETH_MODE` is `dhcp` or `static`. A static
