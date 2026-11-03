@@ -1,0 +1,5 @@
+header:
+  version: 14
+local_conf_header:
+  root-login: |
+    IMAGE_FEATURES += "allow-empty-password allow-root-login empty-root-password"

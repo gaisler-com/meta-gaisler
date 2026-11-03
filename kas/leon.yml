@@ -1,0 +1,6 @@
+header:
+  version: 14
+  includes:
+    - kas/machine/leon-gr765.yml
+    - kas/target/leon.yml
+    - kas/features/bundle-initramfs.yml

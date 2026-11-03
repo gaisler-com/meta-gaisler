@@ -1,0 +1,6 @@
+header:
+  version: 14
+  includes:
+    - kas/machine/noel64.yml
+    - kas/target/noel.yml
+    - kas/features/bundle-initramfs.yml

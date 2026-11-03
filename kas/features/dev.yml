@@ -1,7 +1,9 @@
 header:
   version: 14
+  includes:
+    - kas/features/root-login.yml
 local_conf_header:
   dev-settings: |
-    IMAGE_FEATURES += "allow-empty-password allow-root-login empty-root-password post-install-logging"
+    IMAGE_FEATURES += "post-install-logging"
     IMAGE_FEATURES += "ssh-server-dropbear"
     IMAGE_INSTALL:append = " gdbserver"

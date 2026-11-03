@@ -1,5 +1,7 @@
 header:
   version: 14
+  includes:
+    - kas/features/root-login.yml
 env:
   # Export this in your shell
   GRMON_BOARD_DTB:
