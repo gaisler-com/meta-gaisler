@@ -2,7 +2,7 @@ SUMMARY = "Linux kernel for Frontgrade Gaisler LEON and NOEL-V, from gaisler-lin
 LICENSE = "GPL-2.0-only"
 LIC_FILES_CHKSUM = "file://COPYING;md5=6bc538ed5bd9a7fc9398086aedcd7e46"
 
-inherit kernel kernel-yocto
+inherit kernel kernel-yocto grlib-kernel-drivers
 
 require recipes-kernel/linux/grlib-extension.inc
 
