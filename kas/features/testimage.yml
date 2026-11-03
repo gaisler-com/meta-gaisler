@@ -6,10 +6,9 @@ env:
   # Export these in your shell
   GRMON_BOARD_DTB:
   GRMON_BIN:
+  GRMON_TARGET_IP:
+  TEST_TARGET_IP:
 local_conf_header:
   image-settings: |
     HOSTTOOLS_NONFATAL += "grmon"
     IMAGE_CLASSES += "testimage gaisler-testimage"
-  testimage-settings: |
-    TEST_TARGET_IP = "10.10.12.56"
-    GRMON_TARGET_IP = "10.10.12.120"

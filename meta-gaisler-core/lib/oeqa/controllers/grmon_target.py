@@ -46,6 +46,9 @@ class GrmonTarget(OESSHTarget):
         self.child     = None
         self.bootlog = bootlog
 
+        if not self.ip:
+            raise ValueError("TEST_TARGET_IP is not set")
+
         self.grmon_ip = os.environ.get("GRMON_TARGET_IP", "")
         if not self.grmon_ip:
             raise ValueError("Environment variable GRMON_TARGET_IP is not set")
