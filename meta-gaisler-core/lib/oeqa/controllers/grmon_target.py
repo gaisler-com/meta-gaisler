@@ -1,5 +1,6 @@
 import os
 import shlex
+import shutil
 import time
 import pexpect
 
@@ -49,9 +50,11 @@ class GrmonTarget(OESSHTarget):
         if not self.grmon_ip:
             raise ValueError("Environment variable GRMON_TARGET_IP is not set")
 
-        self.grmon_bin = os.environ.get("GRMON_BIN", "")
+        grmon = os.environ.get("GRMON_BIN", "")
+        self.grmon_bin = shutil.which(grmon)
         if not self.grmon_bin:
-            raise ValueError("Environment variable GRMON_BIN is not set")
+            raise FileNotFoundError(
+                f"GRMON '{grmon}' not found: set GRMON_BIN or add grmon to PATH")
 
         self.load = os.environ.get("GRMON_LOAD", "")
         if not self.load:

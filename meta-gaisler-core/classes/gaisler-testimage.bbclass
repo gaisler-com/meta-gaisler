@@ -3,7 +3,7 @@ TEST_TARGET_IP ??= ""
 TEST_SUITES    = "ping ssh noel_system_test"
 export TEST_TARGET_IP
 export GRMON_TARGET_IP ??= ""
-export GRMON_BIN       ??= "/gsl/tools/bin64/grmon"
+export GRMON_BIN ??= "grmon"
 export GRMON_OPTIONS
 export GRMON_LOAD
 
