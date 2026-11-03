@@ -10,6 +10,17 @@ LINUX_LOGIN  = "noel64 login: "
 LINUX_PROMPT = "root@noel64:~#"
 LINUX_USER   = "root"
 
+# A boot that prints one of these has failed. GRMON's prompt means it
+# stopped the CPUs.
+BOOT_FAILURES = [
+    "Kernel panic",
+    "Oops",
+    "BUG:",
+    "Unable to handle kernel",
+    "AMBA plug&play not found",
+    GRMON_PROMPT,
+]
+
 class GrmonProcessException(Exception):
     pass
 
@@ -17,6 +28,9 @@ class GrmonTimeoutException(Exception):
     pass
 
 class GrmonExitException(Exception):
+    pass
+
+class GrmonBootException(Exception):
     pass
 
 def handle_spawn_exception(func):
@@ -94,32 +108,33 @@ class GrmonTarget:
         self.child.logfile_read = open(self.bootlog, 'w')
         self._spawned = True
 
-    @handle_expect_exception
     def _wait_for_login(self, timeout=500):
         ''' Wait for Linux login prompt after board boots.'''
 
         self.logger.info("Waiting for login prompt...")
-        idx = self.child.expect([
-            LINUX_LOGIN,
-            "AMBA plug&play not found",
-            pexpect.EOF,
-            ], timeout=timeout)
-
+        idx = self.child.expect([LINUX_LOGIN, pexpect.TIMEOUT, pexpect.EOF]
+                                + BOOT_FAILURES, timeout=timeout)
         if idx == 0:
-            self.logger.info(f'idx 0 before : {self.child.before}')
             self._booted = True
             try:
                 self.child.expect(LINUX_LOGIN, timeout=5)
             except pexpect.TIMEOUT:
                 self.logger.info("No second prompt — proceeding")
+            return
 
-        elif idx == 1:
-            self.logger.info(f'idx 1 before : {self.child.before}')
-            raise GrmonExitException("AMBA plug&play not found")
-
+        if idx == 1:
+            what = f"no login prompt after {timeout} s"
         elif idx == 2:
-            self.logger.info(f'idx 2 before : {self.child.before}')
-            raise GrmonExitException("GRMON exited unexpectedly")
+            what = "GRMON exited"
+        else:
+            what = BOOT_FAILURES[idx - 3]
+            # Read the rest of the kernel's report into the log.
+            self.child.expect([pexpect.TIMEOUT, pexpect.EOF], timeout=5)
+        self.child.logfile_read.flush()
+        with open(self.bootlog) as f:
+            tail = "".join(f.readlines()[-20:])
+        raise GrmonBootException(
+            f"Boot failed: {what}. Last lines of {self.bootlog}:\n{tail}")
 
     @handle_expect_exception
     def _login(self, timeout=30):
