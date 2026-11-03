@@ -197,8 +197,8 @@ class GrmonTarget:
                 self.child.sendcontrol('c')
                 try:
                     self.child.expect(GRMON_PROMPT, timeout=10)
-                    self.logger.info("Send Ctrl+D...")
-                    self.child.sendcontrol('d')
+                    self.logger.info("Send quit...")
+                    self.child.send('quit\r')
                     self.child.expect(pexpect.EOF, timeout=10)
                     self.logger.info("GRMON exited cleanly")
 
