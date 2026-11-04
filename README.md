@@ -1,0 +1,72 @@
+# meta-gaisler
+
+Frontgrade Gaisler layers for OpenEmbedded and Yocto.
+
+## Description
+
+These layers support Linux on Frontgrade Gaisler targets with NOEL-V
+and LEON processors. Mainline Linux has drivers for many of the GRLIB IP
+cores. Some cores have no driver there, such as the SpaceWire and
+SpaceFibre cores. Others have drivers with patches that are not yet
+submitted. These layers add those drivers.
+
+The layers add drivers for these GRLIB IP cores.
+
+- GRSPW, the SpaceWire link
+- GRSPW router, the SpaceWire router
+- GRSPFI, the SpaceFibre interface
+
+The GRLIB driver package holds the drivers for these cores. Gaisler
+releases it on gaisler.com, outside the Linux tree. The layers fetch it
+and add its drivers to the kernel tree.
+
+## Layers
+
+meta-gaisler-core holds the GRLIB driver support and what the LEON and
+NOEL-V layers share. meta-leon adds the LEON machines and meta-noel the
+NOEL-V machines. Each layer has a README of its own.
+
+## Dependencies
+
+The layers depend on bitbake and openembedded-core.
+
+- https://github.com/openembedded/bitbake
+- https://github.com/openembedded/openembedded-core
+
+## Build host
+
+Build on a host that Yocto supports. The Yocto manual lists the
+[compatible distributions](https://docs.yoctoproject.org/singleindex.html#compatible-linux-distribution).
+
+## Distributions
+
+meta-gaisler-core defines the distribution `gaisler`. meta-leon and
+meta-noel build `gaisler-leon` and `gaisler-noel` on it. Another
+distribution can include `conf/distro/gaisler.conf` in the same way.
+
+## Distribution features
+
+The layers add these distribution features.
+
+- `grlib-user` installs the GRLIB user tools in the image.
+- `grlib-builtin` builds the drivers of the GRLIB driver package into
+  the kernel.
+- `grlib-modules` builds the drivers of the GRLIB driver package as
+  modules.
+- `network-init` installs the networking init script.
+- `network-config` sets up the network from `ETH_MODE` and starts it at
+  boot. `ETH_MODE` is `dhcp` or `static`. A static setup takes
+  `ETH_IP`, `ETH_NETMASK` and `ETH_GATEWAY`.
+- `quiet-init` makes BusyBox init print less and log to syslog. The
+  distribution `gaisler` enables it.
+
+## Building with kas
+
+The kas files are in `kas/`. `kas/leon.yml` and `kas/noel.yml` build the
+base image with the initramfs bundled into the kernel.
+`kas/dev-leon.yml` and `kas/dev-noel.yml` add the network setup, the
+GRLIB drivers and tools, and debugging tools.
+
+```
+kas build kas/dev-leon.yml
+```
