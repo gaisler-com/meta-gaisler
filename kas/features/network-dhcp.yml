@@ -2,5 +2,5 @@ header:
   version: 14
 local_conf_header:
   netconf: |
-    ETH_MODE = "dhcp"
+    GAISLER_ETH_MODE = "dhcp"
     DISTRO_FEATURES:append = " network-init network-config"

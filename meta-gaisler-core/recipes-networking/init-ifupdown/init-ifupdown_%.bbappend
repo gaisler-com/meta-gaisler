@@ -1,6 +1,6 @@
 FILESEXTRAPATHS:prepend := "${THISDIR}/files:"
 
-ETH_MODE    ?= "dhcp"
+GAISLER_ETH_MODE ?= "dhcp"
 
 SRC_URI += " \
     file://interfaces \
@@ -14,16 +14,16 @@ do_install:append() {
         install -m 0644 ${UNPACKDIR}/interfaces \
             ${D}${sysconfdir}/network/interfaces
 
-        if [ "${ETH_MODE}" = "static" ]; then
+        if [ "${GAISLER_ETH_MODE}" = "static" ]; then
             cat ${UNPACKDIR}/interfaces.static \
                 >> ${D}${sysconfdir}/network/interfaces
-            sed -i -e "s,@ETH_IP@,${ETH_IP},g" \
+            sed -i -e "s,@ETH_IP@,${GAISLER_ETH_IP},g" \
                 ${D}${sysconfdir}/network/interfaces
-            sed -i -e "s,@ETH_NETMASK@,${ETH_NETMASK},g" \
+            sed -i -e "s,@ETH_NETMASK@,${GAISLER_ETH_NETMASK},g" \
                 ${D}${sysconfdir}/network/interfaces
             # A target on a network without a router has no gateway.
-            if [ -n "${ETH_GATEWAY}" ]; then
-                sed -i -e "s,@ETH_GATEWAY@,${ETH_GATEWAY},g" \
+            if [ -n "${GAISLER_ETH_GATEWAY}" ]; then
+                sed -i -e "s,@ETH_GATEWAY@,${GAISLER_ETH_GATEWAY},g" \
                     ${D}${sysconfdir}/network/interfaces
             else
                 sed -i -e "/@ETH_GATEWAY@/d" \

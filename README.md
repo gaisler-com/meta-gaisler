@@ -54,9 +54,10 @@ The layers add these distribution features.
 - `grlib-modules` builds the drivers of the GRLIB driver package as
   modules.
 - `network-init` installs the networking init script.
-- `network-config` sets up the network from `ETH_MODE` and starts it at
-  boot. `ETH_MODE` is `dhcp` or `static`. A static setup takes
-  `ETH_IP`, `ETH_NETMASK` and `ETH_GATEWAY`.
+- `network-config` sets up the network from `GAISLER_ETH_MODE` and
+  starts it at boot. `GAISLER_ETH_MODE` is `dhcp` or `static`. A static
+  setup takes `GAISLER_ETH_IP`, `GAISLER_ETH_NETMASK` and
+  `GAISLER_ETH_GATEWAY`.
 - `quiet-init` makes BusyBox init print less and log to syslog. The
   distribution `gaisler` enables it.
 

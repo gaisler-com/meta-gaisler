@@ -1,12 +1,12 @@
 header:
   version: 14
-# The target's address: export ETH_IP, ETH_NETMASK or ETH_GATEWAY in your
-# shell to override these defaults.
+# The target's address: export GAISLER_ETH_IP, GAISLER_ETH_NETMASK or
+# GAISLER_ETH_GATEWAY in your shell to override these defaults.
 env:
-  ETH_IP: "10.10.12.56"
-  ETH_NETMASK: "255.255.255.0"
-  ETH_GATEWAY: "10.10.12.1"
+  GAISLER_ETH_IP: "10.10.12.56"
+  GAISLER_ETH_NETMASK: "255.255.255.0"
+  GAISLER_ETH_GATEWAY: "10.10.12.1"
 local_conf_header:
   netconf: |
-    ETH_MODE = "static"
+    GAISLER_ETH_MODE = "static"
     DISTRO_FEATURES:append = " network-init network-config"
