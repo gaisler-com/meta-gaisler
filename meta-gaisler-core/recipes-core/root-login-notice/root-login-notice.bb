@@ -7,13 +7,14 @@ LIC_FILES_CHKSUM = "file://${COMMON_LICENSE_DIR}/MIT;md5=0835ade698e0bcf8506ecda
 SRC_URI = "file://notice file://root-login-notice.init"
 S = "${UNPACKDIR}"
 
-inherit allarch
+inherit allarch update-rc.d
+
+INITSCRIPT_NAME = "root-login-notice"
+INITSCRIPT_PARAMS = "start 01 S ."
 
 do_install() {
     install -D -m 0644 ${S}/notice ${D}${datadir}/root-login-notice/notice
     install -D -m 0755 ${S}/root-login-notice.init ${D}${sysconfdir}/init.d/root-login-notice
-    install -d ${D}${sysconfdir}/rcS.d
-    ln -s ../init.d/root-login-notice ${D}${sysconfdir}/rcS.d/S01root-login-notice
 }
 
 pkg_postinst:${PN}() {

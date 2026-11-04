@@ -1,0 +1,21 @@
+#!/bin/sh
+### BEGIN INIT INFO
+# Provides:          loopback-up
+# Required-Start:
+# Required-Stop:
+# Default-Start:     S
+# Default-Stop:
+# Short-Description: Bring up the loopback interface
+### END INIT INFO
+
+case "$1" in
+start)
+	ip link set lo up
+	;;
+stop)
+	;;
+*)
+	echo "Usage: $0 start" >&2
+	exit 1
+	;;
+esac
