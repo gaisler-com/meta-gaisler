@@ -85,3 +85,8 @@ kas build kas/leon.yml:kas/features/root-login.yml
 Such an image is a development image. `meta-gaisler-core/README.md`
 describes what it shows and how to set up a user with a password
 instead.
+
+## License
+
+The layers are under the MIT license in `COPYING.MIT`. Each recipe
+gives the license of the software it builds in `LICENSE`.
