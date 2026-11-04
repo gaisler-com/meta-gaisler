@@ -70,3 +70,17 @@ GRLIB drivers and tools, and debugging tools.
 ```
 kas build kas/dev-leon.yml
 ```
+
+### Logging in
+
+`kas/features/root-login.yml` adds a root login without a password.
+`kas/dev-leon.yml`, `kas/dev-noel.yml` and `kas/features/testimage.yml`
+include it. The base images have no login. Add it to log in on one.
+
+```
+kas build kas/leon.yml:kas/features/root-login.yml
+```
+
+Such an image is a development image. `meta-gaisler-core/README.md`
+describes what it shows and how to set up a user with a password
+instead.

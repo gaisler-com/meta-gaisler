@@ -1,0 +1,6 @@
+#!/bin/sh
+# Each write to /dev/kmsg is one record of the kernel log. Debug level
+# keeps it off the console, which shows the notice in /etc/issue.
+while IFS= read -r line; do
+	echo "<7>$line" > /dev/kmsg
+done < /usr/share/root-login-notice/notice

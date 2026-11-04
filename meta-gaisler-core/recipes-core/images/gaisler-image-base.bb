@@ -20,3 +20,4 @@ start_dropbear_if_present() {
             echo '::sysinit:/etc/init.d/dropbear start' >> ${IMAGE_ROOTFS}${sysconfdir}/inittab
     fi
 }
+IMAGE_INSTALL += "${@bb.utils.contains('IMAGE_FEATURES', 'empty-root-password', 'root-login-notice', '', d)}"
