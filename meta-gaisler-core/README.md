@@ -43,3 +43,16 @@ root over SSH. Log in as `gaisler` there and run `su`.
 Every image built this way has the same passwords. A product needs its
 own password on each device. Set it when the device is provisioned or
 on its first boot.
+
+## Modules
+
+The images have no device manager. Nothing loads a module at boot on
+its own. Load a module with `modprobe`, or name it in
+`KERNEL_MODULE_AUTOLOAD` to load it at every boot.
+
+```
+KERNEL_MODULE_AUTOLOAD:append = " greth"
+```
+
+This loads GRETH at every boot when the kernel builds it as a module. A
+driver that a service needs during boot can also be built in.
