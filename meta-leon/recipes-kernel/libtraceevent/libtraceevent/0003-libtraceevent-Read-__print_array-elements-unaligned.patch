@@ -1,0 +1,52 @@
+From 6d0c7bf6447c84413ac9aaed2dce426f4d71b8f2 Mon Sep 17 00:00:00 2001
+From: Ludwig Rydberg <ludwig.rydberg@gaisler.com>
+Date: Sat, 7 Nov 2026 23:06:59 +0100
+Subject: [PATCH 3/3] libtraceevent: Read __print_array() elements unaligned
+
+Copy each element of an array printed with __print_array() with
+memcpy(), as tep_read_number() does.
+
+The ring buffer of a 32-bit kernel aligns events to 4 bytes only, and a
+dynamic array follows the data before it without padding. An array of
+u64 or u32 is then often misaligned. On architectures that trap on
+misaligned access, such as sparc32, trace-cmd report of such an event
+dies with SIGBUS (the dma_map_sg events, for one).
+
+Upstream-Status: Pending
+
+Signed-off-by: Ludwig Rydberg <ludwig.rydberg@gaisler.com>
+---
+ src/event-parse.c | 15 ++++++++++++---
+ 1 file changed, 12 insertions(+), 3 deletions(-)
+
+diff --git a/src/event-parse.c b/src/event-parse.c
+index eea0df3ef469..391532af0f0e 100644
+--- a/src/event-parse.c
++++ b/src/event-parse.c
+@@ -5390,11 +5390,20 @@ static void print_str_arg(struct trace_seq *s, void *data, int size,
+ 			if (el_size == 1) {
+ 				trace_seq_printf(s, "0x%x", *(uint8_t *)num);
+ 			} else if (el_size == 2) {
+-				trace_seq_printf(s, "0x%x", *(uint16_t *)num);
++				uint16_t val;
++
++				memcpy(&val, num, sizeof(val));
++				trace_seq_printf(s, "0x%x", val);
+ 			} else if (el_size == 4) {
+-				trace_seq_printf(s, "0x%x", *(uint32_t *)num);
++				uint32_t val;
++
++				memcpy(&val, num, sizeof(val));
++				trace_seq_printf(s, "0x%x", val);
+ 			} else if (el_size == 8) {
+-				trace_seq_printf(s, "0x%"PRIx64, *(uint64_t *)num);
++				uint64_t val;
++
++				memcpy(&val, num, sizeof(val));
++				trace_seq_printf(s, "0x%"PRIx64, val);
+ 			} else {
+ 				trace_seq_printf(s, "BAD SIZE:%d 0x%x",
+ 						 el_size, *(uint8_t *)num);
+-- 
+2.47.3
+

@@ -1,0 +1,89 @@
+From 19319f3312e80959a5e27b7479712ad108d8c2ce Mon Sep 17 00:00:00 2001
+From: Ludwig Rydberg <ludwig.rydberg@gaisler.com>
+Date: Sat, 7 Nov 2026 22:20:22 +0100
+Subject: [PATCH 2/3] libtraceevent: kbuffer: Read and write the sub-buffer
+ data unaligned
+
+Read and write the sub-buffer data with memcpy() in the kbuffer helpers,
+as tep_read_number() does. It compiles to the same loads where the
+target allows unaligned access.
+
+The helpers dereference the data as unsigned long long and unsigned
+int. On sparc32 gcc makes __read_8() a single ldd, which needs 8-byte
+alignment, so a sub-buffer at a 4-byte aligned address kills the reader
+with SIGBUS.
+
+Upstream-Status: Pending
+
+Signed-off-by: Ludwig Rydberg <ludwig.rydberg@gaisler.com>
+---
+ src/kbuffer-parse.c | 26 ++++++++++++++++----------
+ 1 file changed, 16 insertions(+), 10 deletions(-)
+
+diff --git a/src/kbuffer-parse.c b/src/kbuffer-parse.c
+index 232d1688934a..a0127b9a00fa 100644
+--- a/src/kbuffer-parse.c
++++ b/src/kbuffer-parse.c
+@@ -109,43 +109,49 @@ static unsigned int swap_4(unsigned int data)
+ static void write_8(bool do_swap, void *ptr, unsigned long long data)
+ {
+ 	if (do_swap)
+-		*(unsigned long long *)ptr = swap_8(data);
+-	else
+-		*(unsigned long long *)ptr = data;
++		data = swap_8(data);
++	memcpy(ptr, &data, sizeof(data));
+ }
+ 
+ static void write_4(bool do_swap, void *ptr, unsigned int data)
+ {
+ 	if (do_swap)
+-		*(unsigned int *)ptr = swap_4(data);
+-	else
+-		*(unsigned int *)ptr = data;
++		data = swap_4(data);
++	memcpy(ptr, &data, sizeof(data));
+ }
+ 
+ static unsigned long long __read_8(void *ptr)
+ {
+-	unsigned long long data = *(unsigned long long *)ptr;
++	unsigned long long data;
++
++	memcpy(&data, ptr, sizeof(data));
+ 
+ 	return data;
+ }
+ 
+ static unsigned long long __read_8_sw(void *ptr)
+ {
+-	unsigned long long data = *(unsigned long long *)ptr;
++	unsigned long long data;
++
++	memcpy(&data, ptr, sizeof(data));
+ 
+ 	return swap_8(data);
+ }
+ 
+ static unsigned int __read_4(void *ptr)
+ {
+-	unsigned int data = *(unsigned int *)ptr;
++	unsigned int data;
++
++	memcpy(&data, ptr, sizeof(data));
+ 
+ 	return data;
+ }
+ 
+ static unsigned int __read_4_sw(void *ptr)
+ {
+-	unsigned int data = *(unsigned int *)ptr;
++	unsigned int data;
++
++	memcpy(&data, ptr, sizeof(data));
+ 
+ 	return swap_4(data);
+ }
+-- 
+2.47.3
+
