@@ -7,13 +7,7 @@ each <driver>[=y|m|n] with a fragment gaisler-grlib/<driver>.cfg. The default \
 is y, and the last entry for a driver wins."
 
 def grlib_kernel_drivers(d):
-    drivers = {}
-    for entry in d.getVar('GRLIB_KERNEL_DRIVERS').split():
-        name, _, mode = entry.partition('=')
-        mode = mode or 'y'
-        if mode not in ('y', 'm', 'n'):
-            bb.fatal(f"GRLIB_KERNEL_DRIVERS: {entry}: the mode must be y, m or n")
-        drivers[name] = mode
+    drivers = gaisler.grlib.kernel_drivers(d)
     # Without the package in the tree, its drivers have no symbols to
     # turn off.
     package = d.getVar('GRLIB_DRVPKG_DRIVERS').split()
