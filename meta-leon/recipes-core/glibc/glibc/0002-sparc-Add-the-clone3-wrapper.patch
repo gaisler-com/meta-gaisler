@@ -1,0 +1,290 @@
+From 9974a9508879fb216ecf4a5dde86cdb76582ff57 Mon Sep 17 00:00:00 2001
+From: Ludwig Rydberg <ludwig.rydberg@gaisler.com>
+Date: Fri, 5 Sep 2025 09:38:03 +0200
+Subject: [PATCH] sparc: Add the clone3 wrapper
+
+It follows the internal signature:
+extern int clone3 (struct clone_args *__cl_args, size_t __size,
+                   int (*__func) (void *__arg), void *__arg);
+
+Tested on LEON (GR-CPCI-GR740) and sun4u (qemu).
+
+Signed-off-by: Ludwig Rydberg <ludwig.rydberg@gaisler.com>
+Upstream-Status: Pending
+---
+ .../unix/sysv/linux/sparc/kernel-features.h   |   8 +-
+ .../unix/sysv/linux/sparc/sparc32/clone3.S    | 109 ++++++++++++++++
+ .../unix/sysv/linux/sparc/sparc64/clone3.S    | 117 ++++++++++++++++++
+ sysdeps/unix/sysv/linux/sparc/sysdep.h        |   2 +
+ 4 files changed, 233 insertions(+), 3 deletions(-)
+ create mode 100644 sysdeps/unix/sysv/linux/sparc/sparc32/clone3.S
+ create mode 100644 sysdeps/unix/sysv/linux/sparc/sparc64/clone3.S
+
+diff --git a/sysdeps/unix/sysv/linux/sparc/kernel-features.h b/sysdeps/unix/sysv/linux/sparc/kernel-features.h
+index eb293411135b..e3ef121e6b48 100644
+--- a/sysdeps/unix/sysv/linux/sparc/kernel-features.h
++++ b/sysdeps/unix/sysv/linux/sparc/kernel-features.h
+@@ -88,6 +88,8 @@
+ #undef __ASSUME_CLONE_DEFAULT
+ #define __ASSUME_CLONE_BACKWARDS	1
+ 
+-/* sparc does not provide clone3.  */
+-#undef __ASSUME_CLONE3
+-#define __ASSUME_CLONE3 0
++/* sparc provides clone3 since Linux 7.0.  */
++#if __LINUX_KERNEL_VERSION < 0x070000
++# undef __ASSUME_CLONE3
++# define __ASSUME_CLONE3 0
++#endif
+diff --git a/sysdeps/unix/sysv/linux/sparc/sparc32/clone3.S b/sysdeps/unix/sysv/linux/sparc/sparc32/clone3.S
+new file mode 100644
+index 000000000000..eaff76367c3d
+--- /dev/null
++++ b/sysdeps/unix/sysv/linux/sparc/sparc32/clone3.S
+@@ -0,0 +1,109 @@
++/* Copyright (C) 2026 Free Software Foundation, Inc.
++   This file is part of the GNU C Library.
++
++   The GNU C Library is free software; you can redistribute it and/or
++   modify it under the terms of the GNU Lesser General Public
++   License as published by the Free Software Foundation; either
++   version 2.1 of the License, or (at your option) any later version.
++
++   The GNU C Library is distributed in the hope that it will be useful,
++   but WITHOUT ANY WARRANTY; without even the implied warranty of
++   MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the GNU
++   Lesser General Public License for more details.
++
++   You should have received a copy of the GNU Lesser General Public
++   License along with the GNU C Library; if not, see
++   <https://www.gnu.org/licenses/>.  */
++
++#include <asm/errno.h>
++#include <asm/ptrace.h>
++#include <tcb-offsets.h>
++#include <sysdep.h>
++
++/* stack_size on clone_args is a uint64_t, and there is no need to handle
++   values larger than 32 bits for sparc32.  SPARC is BE, which results in
++   the following offset to the lower half of stack_size:  */
++#define CL_STACKSIZE_OFFSET 52
++
++/* The userland implementation is:
++   int clone3 (struct clone_args *cl_args, size_t size,
++               int (*func)(void *arg), void *arg);
++
++   The kernel entry is:
++   int clone3 (struct clone_args *cl_args, size_t size);
++
++   The parameters are passed in registers from userland:
++   i0: cl_args
++   i1: size
++   i2: func
++   i3: arg
++
++   The parameters are used as follows:
++   i0 to o0 (cl_args) : Syscall arg0
++   i1 to o1 (size)    : Syscall arg1
++   i2 to g2 (func)    : The function to execute on success
++   i3 to g3 (arg)     : Function arguments
++
++   The clone3 syscall, in contrast to clone()/fork(),
++   follows the regular kernel return value convention */
++
++	.text
++ENTRY (__clone3)
++	save	%sp,-STACKFRAME_SZ,%sp
++	cfi_def_cfa_register(%fp)
++	cfi_window_save
++	cfi_register(%o7, %i7)
++
++	/* Sanity check arguments */
++	orcc	%i0,%g0,%o0 /* No NULL cl_args pointer.  */
++	be	.Leinval
++	 orcc	%i2,%g0,%g2 /* No NULL function pointer.  */
++	be	.Leinval
++	 mov	%i3, %g3 /* Store args into g3 */
++
++	/* The kernel's clone_stackframe() copies this function's frame to
++	   just below stack + stack_size and starts the child on it. A
++	   stack_size of 0 means no stack and the child uses the parent's.
++	   A stack size that is one too small to hold the frame is invalid. */
++	ld	[%o0 + CL_STACKSIZE_OFFSET], %o1
++	tst	%o1
++	be	1f
++	 cmp	%o1, STACKFRAME_SZ
++	blu	.Leinval
++	 nop
++1:
++	mov	%i1, %o1 /* Store size into o1 */
++
++	/* Do the system call */
++	set	__NR_clone3,%g1
++	ta	0x10
++	bcs	.Lerror
++	 tst	%o0
++	be	__thread_start_clone3
++	 nop
++	jmpl	%i7 + 8, %g0
++	 restore %o0,%g0,%o0
++
++.Leinval:
++	mov	EINVAL, %o0
++.Lerror:
++	call	HIDDEN_JUMPTARGET(__errno_location)
++	 mov	%o0, %i0
++	st	%i0,[%o0]
++	jmpl	%i7 + 8, %g0
++	 restore %g0,-1,%o0
++END(__clone3)
++
++ENTRY (__thread_start_clone3)
++	/* Terminate the call stack by noting the return address is
++	   undefined.  */
++	cfi_undefined (%o7)
++	mov	%g0, %fp	/* terminate backtrace */
++	call	%g2
++	 mov	%g3,%o0
++	set	__NR_exit, %g1
++	ta	0x10
++	 nop
++END (__thread_start_clone3)
++
++libc_hidden_def (__clone3)
+diff --git a/sysdeps/unix/sysv/linux/sparc/sparc64/clone3.S b/sysdeps/unix/sysv/linux/sparc/sparc64/clone3.S
+new file mode 100644
+index 000000000000..75957c81e474
+--- /dev/null
++++ b/sysdeps/unix/sysv/linux/sparc/sparc64/clone3.S
+@@ -0,0 +1,117 @@
++/* Copyright (C) 2026 Free Software Foundation, Inc.
++   This file is part of the GNU C Library.
++
++   The GNU C Library is free software; you can redistribute it and/or
++   modify it under the terms of the GNU Lesser General Public
++   License as published by the Free Software Foundation; either
++   version 2.1 of the License, or (at your option) any later version.
++
++   The GNU C Library is distributed in the hope that it will be useful,
++   but WITHOUT ANY WARRANTY; without even the implied warranty of
++   MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the GNU
++   Lesser General Public License for more details.
++
++   You should have received a copy of the GNU Lesser General Public
++   License along with the GNU C Library; if not, see
++   <https://www.gnu.org/licenses/>.  */
++
++#include <asm/errno.h>
++#include <tcb-offsets.h>
++#include <sysdep.h>
++
++#define CL_STACK_OFFSET 40
++#define CL_STACKSIZE_OFFSET 48
++
++/* The userland implementation is:
++   int clone3 (struct clone_args *cl_args, size_t size,
++               int (*func)(void *arg), void *arg);
++
++   The kernel entry is:
++   int clone3 (struct clone_args *cl_args, size_t size);
++
++   The parameters are passed in registers from userland:
++   i0: cl_args
++   i1: size
++   i2: func
++   i3: arg
++
++   The parameters are used as follows:
++   i0 to o0 (cl_args) : Syscall arg0
++   i1 to o1 (size)    : Syscall arg1
++   i2 to g2 (func)    : The function to execute on success
++   i3 to g3 (arg)     : Function arguments
++
++   The clone3 syscall, in contrast to clone()/fork(),
++   follows the regular kernel return value convention */
++
++	.register	%g2,#scratch
++	.register	%g3,#scratch
++
++	.text
++
++ENTRY (__clone3)
++	save	%sp, -192, %sp
++	cfi_def_cfa_register(%fp)
++	cfi_window_save
++	cfi_register(%o7, %i7)
++
++	/* Sanity check arguments */
++	brz,pn	%i0, 99f	/* No NULL cl_args pointer */
++	 mov	%i0, %o0	/* Store cl_args into o0 */
++	brz,pn	%i2, 99f	/* No NULL function pointer */
++	 mov	%i2, %g2	/* Store fn into g2 */
++	mov	%i3, %g3	/* Store args into g3 */
++
++	/* The kernel's clone_stackframe() takes stack + stack_size as a
++	   biased stack pointer and copies this function's frame to just
++	   below it for the child.  Subtract STACK_BIAS from stack so that
++	   the child's frame ends at the top of the stack, and restore stack
++	   in the parent after the system call.  A stack_size of 0 means no
++	   stack and the child uses the parent's. A stack size that is one
++	   too small to hold the frame is invalid and a stack of 0 with
++	   a size is the kernel's to refuse. */
++	ldx	[%o0 + CL_STACKSIZE_OFFSET], %l0
++	brz,pn	%l0, 1f
++	 ldx	[%o0 + CL_STACK_OFFSET], %l1
++	cmp	%l0, 192
++	blu,pn	%xcc, 99f
++	 nop
++	brz,pn	%l1, 1f
++	 sub	%l1, STACK_BIAS, %l2
++	stx	%l2, [%o0 + CL_STACK_OFFSET]
++1:
++	mov	%i1, %o1	/* Store size into o1 */
++
++	/* Do the system call */
++	set	__NR_clone3, %g1
++	ta	0x6d
++	bcs,pn	%xcc, 97f
++	 nop
++	brz,pn	%o0, __thread_start_clone3
++	 nop
++	stx	%l1, [%i0 + CL_STACK_OFFSET]
++	jmpl	%i7 + 8, %g0
++	 restore %o0, %g0, %o0
++99:	ba,pt	%xcc, 98f
++	 mov	EINVAL, %o0
++97:	stx	%l1, [%i0 + CL_STACK_OFFSET]
++98:	call	HIDDEN_JUMPTARGET(__errno_location)
++	 mov	%o0, %i0
++	st	%i0, [%o0]
++	jmpl	%i7 + 8, %g0
++	 restore %g0,-1,%o0
++END(__clone3)
++
++ENTRY (__thread_start_clone3)
++	/* Terminate the call stack by noting the return address is
++	   undefined.  */
++	cfi_undefined (%o7)
++	mov	%g0, %fp	/* terminate backtrace */
++	call	%g2
++	 mov	%g3,%o0
++	set	__NR_exit, %g1
++	ta	0x6d
++	 nop
++END (__thread_start_clone3)
++
++libc_hidden_def (__clone3)
+diff --git a/sysdeps/unix/sysv/linux/sparc/sysdep.h b/sysdeps/unix/sysv/linux/sparc/sysdep.h
+index 180ac83db798..c3fccebd375a 100644
+--- a/sysdeps/unix/sysv/linux/sparc/sysdep.h
++++ b/sysdeps/unix/sysv/linux/sparc/sysdep.h
+@@ -209,4 +209,6 @@
+ 
+ #endif	/* __ASSEMBLER__ */
+ 
++#define HAVE_CLONE3_WRAPPER	1
++
+ #endif /* _LINUX_SPARC_SYSDEP_H */
+-- 
+2.47.3
+
