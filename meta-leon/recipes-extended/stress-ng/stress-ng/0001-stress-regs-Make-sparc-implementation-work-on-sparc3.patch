@@ -1,0 +1,143 @@
+From 23be39e0e4d79a4dffb9ba9963c0bfbd72582bad Mon Sep 17 00:00:00 2001
+From: Ludwig Rydberg <ludwig.rydberg@gaisler.com>
+Date: Sat, 7 Nov 2026 08:04:38 +0100
+Subject: [PATCH] stress-regs: Make sparc implementation work on sparc32
+
+Use l0, l2, l4, l6 and o0, o2, o4, i2 in stress_regs_exercise() and
+stress_regs_exercise_bitflip(). These hold 64-bit values on both sparc32
+and sparc64.
+
+On sparc32 a 64-bit register variable needs an even/odd register pair.
+gcc refuses uint64_t variables in l1, l3, l5 and l7 ("register
+specified for 'l1' isn't suitable for data type").
+
+Upstream-Status: Pending
+---
+ stress-regs.c | 84 +++++++++++++++++++++++++--------------------------
+ 1 file changed, 42 insertions(+), 42 deletions(-)
+
+diff --git a/stress-regs.c b/stress-regs.c
+index db1524814695..f21ab6dde2aa 100644
+--- a/stress-regs.c
++++ b/stress-regs.c
+@@ -1445,33 +1445,33 @@ do {			\
+ static void NOINLINE OPTIMIZE0 stress_regs_exercise(stress_args_t *args, register uint64_t v)
+ {
+ 	register uint64_t l0 __asm__("l0") = v;
+-	register uint64_t l1 __asm__("l1") = l0 >> 1;
+-	register uint64_t l2 __asm__("l2") = l0 << 1;
+-	register uint64_t l3 __asm__("l3") = l0 >> 2;
+-	register uint64_t l4 __asm__("l4") = l0 << 2;
+-	register uint64_t l5 __asm__("l5") = ~l0;
+-	register uint64_t l6 __asm__("l6") = ~l1;
+-	register uint64_t l7 __asm__("l7") = ~l2;
++	register uint64_t o0 __asm__("o0") = v >> 1;
++	register uint64_t l2 __asm__("l2") = v << 1;
++	register uint64_t o2 __asm__("o2") = v >> 2;
++	register uint64_t l4 __asm__("l4") = v << 2;
++	register uint64_t o4 __asm__("o4") = ~l0;
++	register uint64_t l6 __asm__("l6") = ~o0;
++	register uint64_t i2 __asm__("i2") = ~l2;
+ 
+ #define SHUFFLE_REGS()	\
+ do {			\
+-	l7 = l0;	\
+-	l0 = l1;	\
+-	l1 = l2;	\
+-	l2 = l3;	\
+-	l3 = l4;	\
+-	l4 = l5;	\
+-	l5 = l6;	\
+-	l6 = l7;	\
++	i2 = l0;	\
++	l0 = o0;	\
++	o0 = l2;	\
++	l2 = o2;	\
++	o2 = l4;	\
++	l4 = o4;	\
++	o4 = l6;	\
++	l6 = i2;	\
+ } while (0);		\
+ 
+ 	SHUFFLE_REGS16();
+ 
+-	stash64 = l5;
+-	REGS_CHECK(args, "l5", v, stash64);
++	stash64 = o4;
++	REGS_CHECK(args, "o4", v, stash64);
+ 
+-	stash64 = l0 + l1 + l2 + l3 +
+-		l4 + l5 + l6 + l7;
++	stash64 = l0 + o0 + l2 + o2 +
++		l4 + o4 + l6 + i2;
+ 
+ #undef SHUFFLE_REGS
+ }
+@@ -1483,41 +1483,41 @@ do {			\
+ static void NOINLINE OPTIMIZE0 stress_regs_exercise_bitflip(stress_args_t *args, register uint64_t v)
+ {
+ 	register uint64_t l0 __asm__("l0") = v;
+-	register uint64_t l1 __asm__("l1") = l0 >> 1;
+-	register uint64_t l2 __asm__("l2") = l0 << 1;
+-	register uint64_t l3 __asm__("l3") = l0 >> 2;
+-	register uint64_t l4 __asm__("l4") = l0 << 2;
+-	register uint64_t l5 __asm__("l5") = ~l0;
+-	register uint64_t l6 __asm__("l6") = ~l1;
+-	register uint64_t l7 __asm__("l7") = ~l2;
++	register uint64_t o0 __asm__("o0") = v >> 1;
++	register uint64_t l2 __asm__("l2") = v << 1;
++	register uint64_t o2 __asm__("o2") = v >> 2;
++	register uint64_t l4 __asm__("l4") = v << 2;
++	register uint64_t o4 __asm__("o4") = ~l0;
++	register uint64_t l6 __asm__("l6") = ~o0;
++	register uint64_t i2 __asm__("i2") = ~l2;
+ 
+ #define SHUFFLE_REGS()	\
+ do {			\
+-	l7 = l0;	\
+-	l7 = ~l7;	\
+-	l0 = l1;	\
++	i2 = l0;	\
++	i2 = ~i2;	\
++	l0 = o0;	\
+ 	l0 = ~l0;	\
+-	l1 = l2;	\
+-	l1 = ~l1;	\
+-	l2 = l3;	\
++	o0 = l2;	\
++	o0 = ~o0;	\
++	l2 = o2;	\
+ 	l2 = ~l2;	\
+-	l3 = l4;	\
+-	l3 = ~l3;	\
+-	l4 = l5;	\
++	o2 = l4;	\
++	o2 = ~o2;	\
++	l4 = o4;	\
+ 	l4 = ~l4;	\
+-	l5 = l6;	\
+-	l5 = ~l5;	\
+-	l6 = l7;	\
++	o4 = l6;	\
++	o4 = ~o4;	\
++	l6 = i2;	\
+ 	l6 = ~l6;	\
+ } while (0);		\
+ 
+ 	SHUFFLE_REGS16();
+ 
+-	stash64 = l5;
+-	REGS_CHECK(args, "l5", v, ~stash64);
++	stash64 = o4;
++	REGS_CHECK(args, "o4", v, ~stash64);
+ 
+-	stash64 = l0 + l1 + l2 + l3 +
+-		l4 + l5 + l6 + l7;
++	stash64 = l0 + o0 + l2 + o2 +
++		l4 + o4 + l6 + i2;
+ 
+ #undef SHUFFLE_REGS
+ }
+-- 
+2.47.3
+
