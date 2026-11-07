@@ -27,6 +27,8 @@ GAISLER_MKLINUXIMG_DRIVER_ARGS[gptimer-timer] = "-hrtimers"
 GAISLER_MKLINUXIMG_DRIVER_ARGS[irqamp5-timer] = "-hrtimers"
 GAISLER_MKLINUXIMG_DRIVER_ARGS[leon-clksrc] = "-leon-clksrc"
 GAISLER_MKLINUXIMG_DRIVER_ARGS[grcg] = "-clockgate"
+GAISLER_MKLINUXIMG_DRIVER_ARGS[gptimer-wdt] = "-watchdog"
+GAISLER_MKLINUXIMG_DRIVER_ARGS[grwatchdog] = "-watchdog"
 
 def ramimage_driver_args(d):
     args = []
