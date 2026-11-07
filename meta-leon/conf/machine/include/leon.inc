@@ -27,6 +27,12 @@ MACHINE_FEATURES = "serial"
 MACHINE_FEATURES_OPTED_OUT = "rtc"
 MACHINE_EXTRA_RRECOMMENDS += " kernel-modules"
 
+# --- Timers ---
+# High resolution timers on LEON need the GPTIMER timer driver: a
+# PREEMPT_RT kernel (GAISLER_PREEMPT_RT) gets it and the up-counter
+# clocksource.
+GRLIB_KERNEL_DRIVERS:append = "${@' gptimer-timer leon-clksrc' if bb.utils.to_boolean(d.getVar('GAISLER_PREEMPT_RT')) else ''}"
+
 # --- GRMON (testimage) ---
 GRMON_OPTIONS ?= "-nb"
 GRMON_LOAD ?= "load ${DEPLOY_DIR_IMAGE}/${@os.path.basename(d.getVar('GAISLER_MKLINUXIMG_RAMIMAGE') or '')}; run"

@@ -81,6 +81,17 @@ and an entry such as `spw=n` turns one off.
 GAISLER_GRLIB_DRIVERS="grspfi" kas build kas/dev-leon.yml
 ```
 
+### A PREEMPT_RT kernel
+
+`kas/features/preempt-rt.yml` builds the kernel with PREEMPT_RT and high
+resolution timers, for LEON and NOEL-V alike. On LEON it adds
+`gptimer-timer` and `leon-clksrc` to `GRLIB_KERNEL_DRIVERS`. Outside kas,
+`GAISLER_PREEMPT_RT = "1"` in `local.conf` does the same.
+
+```
+kas build kas/dev-leon.yml:kas/features/preempt-rt.yml
+```
+
 ### Logging in
 
 `kas/features/root-login.yml` adds a root login without a password.

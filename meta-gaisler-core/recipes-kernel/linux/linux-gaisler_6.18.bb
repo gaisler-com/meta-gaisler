@@ -18,4 +18,9 @@ SRC_URI = "${GAISLER_LINUX_GIT};nobranch=1;tag=${GAISLER_LINUX_TAG}"
 # The BSP layers name their in-tree defconfig (KBUILD_DEFCONFIG) and add
 # their fragments.
 KCONFIG_MODE = "--alldefconfig"
+
+# GAISLER_PREEMPT_RT = "1" builds a PREEMPT_RT kernel, as
+# kas/features/preempt-rt.yml does.
+GAISLER_PREEMPT_RT ??= "0"
+SRC_URI:append = "${@' file://preempt-rt.cfg' if bb.utils.to_boolean(d.getVar('GAISLER_PREEMPT_RT')) else ''}"
 COMPATIBLE_MACHINE = "leon|noel64|noel32"

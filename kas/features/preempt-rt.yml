@@ -1,0 +1,6 @@
+header:
+  version: 14
+# A PREEMPT_RT kernel, for LEON and NOEL-V alike.
+local_conf_header:
+  preempt_rt: |
+    GAISLER_PREEMPT_RT = "1"
