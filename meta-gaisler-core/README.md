@@ -92,6 +92,7 @@ that did not reach the kernel's `.config`.
 | irqamp5-timer | IRQAMP5 timestamp timer (LEON only) | GAISLER_IRQAMP5_TIMER | no |
 | leon-clksrc | LEON up-counter as clocksource (LEON only) | CLKSRC_LEON | no |
 | grcg | GRCG clock gating | CLK_GRCG | no |
+| grpci2 | GRPCI2 PCI host bridge (LEON only) | SPARC_GRPCI2 | no |
 
 The GRLIB driver package has these drivers. They build for LEON and
 NOEL-V only.
