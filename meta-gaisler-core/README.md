@@ -88,6 +88,7 @@ that did not reach the kernel's `.config`.
 | grwatchdog | GRWATCHDOG | GRWATCHDOG_WDT | no |
 | gptimer-wdt | GPTIMER watchdog | GPTIMER_WATCHDOG | no |
 | l4stat | L4STAT (LEON only) | L4STAT_PMU | no |
+| gptimer-timer | GPTIMER as clocksource and clock event devices (LEON only) | GAISLER_GPTIMER_TIMER | no |
 
 The GRLIB driver package has these drivers. They build for LEON and
 NOEL-V only.

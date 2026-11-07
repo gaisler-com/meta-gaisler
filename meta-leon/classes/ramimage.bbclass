@@ -23,6 +23,7 @@ GAISLER_MKLINUXIMG_ARGS[doc] = "Additional arguments to pass to the mklinuximg c
 # device tree nodes, as a flag by driver: the image gets those of the
 # drivers built.
 GAISLER_MKLINUXIMG_DRIVER_ARGS[doc] = "mklinuximg options by GRLIB_KERNEL_DRIVERS driver"
+GAISLER_MKLINUXIMG_DRIVER_ARGS[gptimer-timer] = "-hrtimers"
 
 def ramimage_driver_args(d):
     args = []
