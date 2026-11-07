@@ -25,6 +25,7 @@ GAISLER_MKLINUXIMG_ARGS[doc] = "Additional arguments to pass to the mklinuximg c
 GAISLER_MKLINUXIMG_DRIVER_ARGS[doc] = "mklinuximg options by GRLIB_KERNEL_DRIVERS driver"
 GAISLER_MKLINUXIMG_DRIVER_ARGS[gptimer-timer] = "-hrtimers"
 GAISLER_MKLINUXIMG_DRIVER_ARGS[irqamp5-timer] = "-hrtimers"
+GAISLER_MKLINUXIMG_DRIVER_ARGS[leon-clksrc] = "-leon-clksrc"
 
 def ramimage_driver_args(d):
     args = []
