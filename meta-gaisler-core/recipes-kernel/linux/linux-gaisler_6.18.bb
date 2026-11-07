@@ -23,4 +23,9 @@ KCONFIG_MODE = "--alldefconfig"
 # kas/features/preempt-rt.yml does.
 GAISLER_PREEMPT_RT ??= "0"
 SRC_URI:append = "${@' file://preempt-rt.cfg' if bb.utils.to_boolean(d.getVar('GAISLER_PREEMPT_RT')) else ''}"
+
+# GAISLER_FTRACE = "1" adds the function and latency tracers, as
+# kas/features/ftrace.yml does.
+GAISLER_FTRACE ??= "0"
+SRC_URI:append = "${@' file://ftrace.cfg' if bb.utils.to_boolean(d.getVar('GAISLER_FTRACE')) else ''}"
 COMPATIBLE_MACHINE = "leon|noel64|noel32"

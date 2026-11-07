@@ -92,6 +92,17 @@ resolution timers, for LEON and NOEL-V alike. On LEON it adds
 kas build kas/dev-leon.yml:kas/features/preempt-rt.yml
 ```
 
+### Tracing
+
+`kas/features/ftrace.yml` adds the function tracer and the latency
+tracers (scheduler, hardware latency, osnoise, timerlat) that rtla and
+trace-cmd use. Outside kas, `GAISLER_FTRACE = "1"` in `local.conf` does
+the same.
+
+```
+kas build kas/dev-leon.yml:kas/features/preempt-rt.yml:kas/features/ftrace.yml
+```
+
 ### Logging in
 
 `kas/features/root-login.yml` adds a root login without a password.

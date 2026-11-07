@@ -1,0 +1,6 @@
+header:
+  version: 14
+# The function and latency tracers in the kernel, for LEON and NOEL-V.
+local_conf_header:
+  ftrace: |
+    GAISLER_FTRACE = "1"
