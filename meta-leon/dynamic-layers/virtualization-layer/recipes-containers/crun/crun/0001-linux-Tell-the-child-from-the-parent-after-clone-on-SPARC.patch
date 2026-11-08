@@ -1,0 +1,57 @@
+From 50ec0dbff2ff40a7402ed0b8d8ba2d0229a036a1 Mon Sep 17 00:00:00 2001
+From: Ludwig Rydberg <ludwig.rydberg@gaisler.com>
+Date: Sun, 8 Nov 2026 03:26:49 +0100
+Subject: [PATCH] linux: Tell the child from the parent after clone on SPARC
+
+Make the clone system call of syscall_clone() with inline assembly on
+SPARC and return 0 in the child, as glibc's clone() does.
+
+SPARC's clone returns the parent's pid in %o0 in the child too, and
+marks the child in %o1. syscall() returns only %o0, so the child runs
+as the parent, and crun fails with "read status from sync socket".
+
+Signed-off-by: Ludwig Rydberg <ludwig.rydberg@gaisler.com>
+
+Upstream-Status: Pending
+---
+ src/libcrun/linux.h | 24 ++++++++++++++++++++++++
+ 1 file changed, 24 insertions(+)
+
+diff --git a/src/libcrun/linux.h b/src/libcrun/linux.h
+index 4cee3037b68f..2d939e96ca71 100644
+--- a/src/libcrun/linux.h
++++ b/src/libcrun/linux.h
+@@ -44,6 +44,30 @@ syscall_clone (unsigned long flags, void *child_stack)
+ {
+ #if defined __s390__ || defined __CRIS__
+   return (int) syscall (__NR_clone, child_stack, flags);
++#elif defined __sparc__
++  /* SPARC returns the other process's pid in %o0 in both processes, and
++     in %o1 whether this is the child; syscall () returns only %o0.  */
++  register unsigned long o0 __asm__ ("o0") = flags;
++  register unsigned long o1 __asm__ ("o1") = (unsigned long) child_stack;
++  register unsigned long g1 __asm__ ("g1") = __NR_clone;
++  unsigned long error;
++
++  __asm__ volatile (
++#  ifdef __arch64__
++                    "t 0x6d\n\t"
++#  else
++                    "t 0x10\n\t"
++#  endif
++                    "addx %%g0, 0, %2"
++                    : "+r"(o0), "+r"(o1), "=r"(error)
++                    : "r"(g1)
++                    : "cc", "memory");
++  if (error)
++    {
++      errno = (int) o0;
++      return -1;
++    }
++  return o1 ? 0 : (int) o0;
+ #else
+   return (int) syscall (__NR_clone, flags, child_stack);
+ #endif
+-- 
+2.47.3
+
