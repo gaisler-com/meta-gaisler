@@ -5,4 +5,4 @@ PACKAGECONFIG:remove:sparc = "kmod"
 RDEPENDS:${PN}-ptest:remove:sparc = "kmod ${LTTNGMODULES}"
 RRECOMMENDS:${PN}:remove:sparc = "kmod ${LTTNGMODULES}"
 
-SRC_URI:append:sparc =  " file://0001-align-packed-struct-addr-to-8-bytes-on-sparc-arch.patch"
+SRC_URI:append:sparc = " file://0001-Fix-run-as-Align-the-command-structs-for-their-fd-pointers.patch"

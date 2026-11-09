@@ -1,0 +1,47 @@
+From c941d058746567d61e7fcfff1c3e08bfe45c0a17 Mon Sep 17 00:00:00 2001
+From: Ludwig Rydberg <ludwig.rydberg@gaisler.com>
+Date: Mon, 9 Nov 2026 10:51:05 +0100
+Subject: [PATCH] Fix: run-as: Align the command structs for their fd pointers
+
+Give struct run_as_data and struct run_as_ret the alignment of int.
+COMMAND_IN_FDS() and COMMAND_OUT_FDS() return int pointers into them,
+and as packed structs they have no alignment of their own, so an
+instance on the stack can start at any address.
+
+On architectures that trap on misaligned access, such as sparc32,
+lttng-consumerd dies with SIGBUS when it hands its first trace file to
+the run-as worker. The member offsets stay the same.
+
+Signed-off-by: Ludwig Rydberg <ludwig.rydberg@gaisler.com>
+Upstream-Status: Pending
+---
+ src/common/runas.cpp | 8 ++++++--
+ 1 file changed, 6 insertions(+), 2 deletions(-)
+
+diff --git a/src/common/runas.cpp b/src/common/runas.cpp
+index 0241339d7def..cbd8f5389388 100644
+--- a/src/common/runas.cpp
++++ b/src/common/runas.cpp
+@@ -148,7 +148,7 @@ struct run_as_data {
+ 	} u;
+ 	uid_t uid;
+ 	gid_t gid;
+-} LTTNG_PACKED;
++} LTTNG_PACKED __attribute__((aligned(alignof(int))));
+ 
+ /*
+  * The run_as_ret structure holds the returned value and status of the command.
+@@ -175,8 +175,12 @@ struct run_as_ret {
+ 	} u;
+ 	int _errno;
+ 	bool _error;
+-} LTTNG_PACKED;
++} LTTNG_PACKED __attribute__((aligned(alignof(int))));
+ 
++/*
++ * The fds are int members of the packed structs above, which are aligned for
++ * the int pointers these return.
++ */
+ #define COMMAND_IN_FDS(data_ptr)                                                           \
+ 	({                                                                                 \
+ 		int *fds = NULL;                                                           \
