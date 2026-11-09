@@ -1,5 +1,5 @@
-# Ship the GDB DejaGnu testsuite as a ptest, with board files for running it on
-# LEON either natively or through gdbserver.
+# Ship the GDB DejaGnu testsuite as a ptest, with a board file for running it
+# natively on LEON.
 #
 # Needs "ptest" in DISTRO_FEATURES; gaisler.conf strips it by default, so see
 # gr-yocto-manifest features/gdb-ptest.yml.
@@ -18,10 +18,9 @@ SRC_URI += " \
     file://gdb-execute-test.sh \
     file://gdb-suites.txt \
     file://leon.exp \
-    file://leon-remote.exp \
 "
 
-RDEPENDS:${PN}-ptest += "dejagnu expect tcl bash coreutils gdbserver gmp mpfr"
+RDEPENDS:${PN}-ptest += "dejagnu expect tcl bash coreutils gmp mpfr"
 
 # ptest.bbclass errors with "missing-ptest" when an oe-core recipe grows a
 # ptest package that is not in one of oe-core's ptest lists. The gdb testsuite
@@ -58,7 +57,6 @@ do_install_ptest() {
 
     install -d ${D}${GDB_PTEST_DIR}/boards
     install -m 0644 ${UNPACKDIR}/leon.exp        ${D}${GDB_PTEST_DIR}/boards/leon.exp
-    install -m 0644 ${UNPACKDIR}/leon-remote.exp ${D}${GDB_PTEST_DIR}/boards/leon-remote.exp
 
     # Tests that hang or exhaust memory on LEON.
     find ${D}${PTEST_PATH}/gdb-${PV}/gdb/testsuite/ \

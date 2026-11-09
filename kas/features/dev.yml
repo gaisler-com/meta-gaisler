@@ -6,4 +6,6 @@ local_conf_header:
   dev-settings: |
     IMAGE_FEATURES += "post-install-logging"
     IMAGE_FEATURES += "ssh-server-dropbear"
+    # gdbserver's sparc backend is sparc64 only.
     IMAGE_INSTALL:append = " gdbserver"
+    IMAGE_INSTALL:remove:sparc = "gdbserver"

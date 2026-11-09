@@ -5,7 +5,6 @@ header:
 #
 # On the target:
 #   cd /usr/lib/gdb/ptest && ./run-ptest      # suites listed in gdb-suites.txt
-#   MY_GDB_TARGET=leon-remote ./run-ptest     # through gdbserver instead
 # Results go to gdb-results/; a re-run skips shards that already have output.
 # One suite by hand: cd gdb-*/gdb/testsuite && ./gdb-execute-test.sh gdb.base
 #
@@ -16,7 +15,7 @@ local_conf_header:
     # Scoped: an unscoped append also hits the bundled initramfs, whose recipe
     # does PACKAGE_INSTALL:append = " ${IMAGE_INSTALL}", and the testsuite plus
     # toolchain blow past INITRAMFS_MAXSIZE.
-    IMAGE_INSTALL:append:pn-gaisler-image-${GAISLER_TARGET} = " gdb gdbserver gdb-ptest"
+    IMAGE_INSTALL:append:pn-gaisler-image-${GAISLER_TARGET} = " gdb gdb-ptest"
 
     # The suites run ./configure and compile test programs on the target.
     IMAGE_FEATURES:append:pn-gaisler-image-${GAISLER_TARGET} = " tools-sdk"

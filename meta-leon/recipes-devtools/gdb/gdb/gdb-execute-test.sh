@@ -4,7 +4,7 @@ current_letter='a'
 current_gdb_test=$1
 outdir='./gdb-results'
 
-# gdb or gdbserver configuration
+# DejaGnu board
 : "${MY_GDB_TARGET:=leon}"
 
 # Create subdirectory if it doesn't exist
