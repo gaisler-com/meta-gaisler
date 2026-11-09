@@ -72,10 +72,11 @@ GRLIB drivers and tools, and debugging tools.
 kas build kas/dev-leon.yml
 ```
 
-They select the drivers of the GRLIB driver package through
-`kas/features/grlib-drvpkg.yml`. Export `GAISLER_GRLIB_DRIVERS` in the
-shell to select others. kas adds them to the drivers the machine names,
-and an entry such as `spw=n` turns one off.
+The GR740 and GR765 machines name the drivers of the GRLIB driver package
+their SoC needs, as modules. Export `GAISLER_GRLIB_DRIVERS` in the shell
+to select others, for example on a generic LEON or NOEL-V machine.
+`kas/features/grlib-drvpkg.yml` adds them to the drivers the machine
+names, and an entry such as `spw=n` turns one off.
 
 ```
 GAISLER_GRLIB_DRIVERS="grspfi" kas build kas/dev-leon.yml
