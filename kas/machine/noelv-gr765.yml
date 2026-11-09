@@ -1,0 +1,5 @@
+header:
+  version: 14
+  includes:
+    - kas/machine/noel-core.yml
+machine: noelv-gr765
