@@ -7,7 +7,7 @@ inherit kernel kernel-yocto grlib-kernel-drivers
 GAISLER_LINUX_GIT ?= "git://github.com/gaisler-com/gaisler-linux.git;protocol=https"
 GAISLER_LINUX_TAG ?= "gaisler-linux-6.18-1.0"
 
-LINUX_VERSION = "6.18.46"
+LINUX_VERSION = "6.18.62"
 PV = "${LINUX_VERSION}+git"
 PR = "r0"
 
