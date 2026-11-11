@@ -28,4 +28,9 @@ SRC_URI:append = "${@' file://preempt-rt.cfg' if bb.utils.to_boolean(d.getVar('G
 # kas/features/ftrace.yml does.
 GAISLER_FTRACE ??= "0"
 SRC_URI:append = "${@' file://ftrace.cfg' if bb.utils.to_boolean(d.getVar('GAISLER_FTRACE')) else ''}"
+
+SRC_URI:append = " git://git.yoctoproject.org/yocto-kernel-cache;type=kmeta;name=meta;branch=yocto-6.18;destsuffix=kernel-meta;protocol=https"
+SRCREV_meta ?= "2f71b0a288c307062fc60948ac793d8d51c685e2"
+SRCREV_FORMAT = "default_meta"
+
 COMPATIBLE_MACHINE = "leon|noel64|noel32"
