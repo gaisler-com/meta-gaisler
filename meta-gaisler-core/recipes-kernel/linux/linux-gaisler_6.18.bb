@@ -36,4 +36,7 @@ SRCREV_FORMAT = "default_meta"
 KERNEL_FEATURES:append = "${@bb.utils.contains('DISTRO_FEATURES', 'virtualization', ' features/cgroups/cgroups.scc features/netfilter/netfilter.scc cfg/net/bridge.scc', '', d)}"
 SRC_URI:append = "${@bb.utils.contains('DISTRO_FEATURES', 'virtualization', ' file://seccomp.cfg', '', d)}"
 
+# A systemd distro gets the kernel options systemd needs
+SRC_URI:append = "${@bb.utils.contains('DISTRO_FEATURES', 'systemd', ' file://systemd.cfg', '', d)}"
+
 COMPATIBLE_MACHINE = "leon|noel64|noel32"
