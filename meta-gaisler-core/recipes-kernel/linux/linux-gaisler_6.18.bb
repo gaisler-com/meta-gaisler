@@ -33,4 +33,7 @@ SRC_URI:append = " git://git.yoctoproject.org/yocto-kernel-cache;type=kmeta;name
 SRCREV_meta ?= "2f71b0a288c307062fc60948ac793d8d51c685e2"
 SRCREV_FORMAT = "default_meta"
 
+KERNEL_FEATURES:append = "${@bb.utils.contains('DISTRO_FEATURES', 'virtualization', ' features/cgroups/cgroups.scc features/netfilter/netfilter.scc cfg/net/bridge.scc', '', d)}"
+SRC_URI:append = "${@bb.utils.contains('DISTRO_FEATURES', 'virtualization', ' file://seccomp.cfg', '', d)}"
+
 COMPATIBLE_MACHINE = "leon|noel64|noel32"
