@@ -8,3 +8,5 @@ KBUILD_DEFCONFIG:leon = "leon_defconfig"
 # this stays correct for the SoC machines (leon-gr740, leon-gr765) too.
 SRC_URI:append:leon = " ${@bb.utils.contains('TUNE_FEATURES', 'leon5', \
     'file://leon5.cfg', 'file://leon3.cfg', d)}"
+
+KERNEL_FEATURES:remove:leon = "cfg/virtio.scc"
