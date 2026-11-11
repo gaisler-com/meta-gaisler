@@ -71,8 +71,6 @@ grlib_drvpkg_inject() {
     rm -rf "${ktree}/drivers/grlib"
     cp -r "${GRLIB_DRVPKG_DIR}" "${ktree}/drivers/grlib"
 
-    grlib_drvpkg_kernel_fixup "${ktree}"
-
     if ! grep -q 'drivers/grlib/Kconfig' "${ktree}/drivers/Kconfig"; then
         sed -i '/^endmenu/i source "drivers/grlib/Kconfig"\n' "${ktree}/drivers/Kconfig"
     fi
