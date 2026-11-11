@@ -6,7 +6,7 @@ LIC_FILES_CHKSUM = "file://${COREBASE}/meta/files/common-licenses/GPL-2.0-only;m
 inherit native
 
 SRC_URI = "https://download.gaisler.com/anonftp/linux/linux-2.6/kernel/mklinuximg-${PV}.tar.bz2"
-SRC_URI[sha256sum] = "870920aeb79bc9ddadc583f65934fa7b1c6a75bd6814d4beb8aecce6299963b9"
+SRC_URI[sha256sum] = "a0cfbe84e967eb29949c792906e31d9c28cf331aa9d6788a50f2295592914f27"
 
 S = "${UNPACKDIR}/mklinuximg-${PV}"
 
