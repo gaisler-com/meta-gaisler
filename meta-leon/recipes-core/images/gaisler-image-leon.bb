@@ -2,8 +2,9 @@ SUMMARY = "Frontgrade Gaisler LEON system image (Linux + rootfs)"
 
 require recipes-core/images/gaisler-image-base.bb
 
-inherit ramimage
+IMAGE_FSTYPES += "ext4"
 
-IMAGE_FSTYPES += "ext4 ramimage"
+# The RAM image GRMON and TSIM boot
+do_build[depends] += "linux-ramimage:do_deploy"
 
 COMPATIBLE_MACHINE = "leon"

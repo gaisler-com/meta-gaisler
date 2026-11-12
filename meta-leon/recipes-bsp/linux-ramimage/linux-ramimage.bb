@@ -1,12 +1,19 @@
-# RAM image type (ramimage) used for booting Frontgrade Gaisler LEON boards.
-#
-# mklinuximg wraps the kernel ELF in a small loader that GRMON/TSIM can load
-# and run directly, so no separate bootloader is deployed for LEON.
+SUMMARY = "RAM image of the LEON kernel"
+DESCRIPTION = "MKLINUXIMG is a tool that creates a RAM image with a second \
+stage boot loader for LEON SPARC systems that sets up MMU and a way for the \
+kernel to populate the device tree and continues to boot the Linux kernel. \
+With INITRAMFS_IMAGE_BUNDLE the kernel carries its root filesystem and the \
+RAM image boots the whole system. More information can be found in the \
+user's manual: https://download.gaisler.com/products/leon-linux/doc/mklinuximg.pdf"
+LICENSE = "MIT"
+LIC_FILES_CHKSUM = "file://${COMMON_LICENSE_DIR}/MIT;md5=0835ade698e0bcf8506ecda2f7b4f302"
 
-do_image_ramimage[depends] += "mklinuximg-native:do_populate_sysroot"
-do_image_ramimage[depends] += "virtual/kernel:do_deploy"
+COMPATIBLE_MACHINE = "leon"
+PACKAGE_ARCH = "${MACHINE_ARCH}"
 
-DEPENDS += "mklinuximg-native virtual/cross-cc"
+inherit deploy nopackages
+
+DEPENDS = "mklinuximg-native"
 
 GAISLER_MKLINUXIMG_BASE ?= "0x40000000"
 GAISLER_MKLINUXIMG_BASE[doc] = "Linux Base Address. Optional physical base address. \
@@ -20,7 +27,7 @@ GAISLER_MKLINUXIMG_ARGS ?= ""
 GAISLER_MKLINUXIMG_ARGS[doc] = "Additional arguments to pass to the mklinuximg call"
 
 # The mklinuximg options a driver of GRLIB_KERNEL_DRIVERS needs for its
-# device tree nodes, as a flag by driver: the image gets those of the
+# device tree nodes, as a flag by driver: the RAM image gets those of the
 # drivers built.
 GAISLER_MKLINUXIMG_DRIVER_ARGS[doc] = "mklinuximg options by GRLIB_KERNEL_DRIVERS driver"
 GAISLER_MKLINUXIMG_DRIVER_ARGS[gptimer-timer] = "-hrtimers"
@@ -43,12 +50,12 @@ def ramimage_driver_args(d):
 RAMIMAGE_DRIVER_ARGS = "${@ramimage_driver_args(d)}"
 RAMIMAGE_DRIVER_ARGS[vardepvalue] = "${RAMIMAGE_DRIVER_ARGS}"
 
-do_image_ramimage[file-checksums] += "${@'${GAISLER_MKLINUXIMG_XML}:True' if d.getVar('GAISLER_MKLINUXIMG_XML') else ''}"
+# The kernel the kernel recipe deploys: with the bundled initramfs, if any
+GAISLER_MKLINUXIMG_KERNEL ?= "${KERNEL_IMAGETYPE}${@bb.utils.contains('INITRAMFS_IMAGE_BUNDLE', '1', '-initramfs', '', d)}-${MACHINE}.bin"
 
-GAISLER_MKLINUXIMG_KERNEL ?= "${@bb.utils.contains('INITRAMFS_IMAGE_BUNDLE', '1', '${DEPLOY_DIR_IMAGE}/${KERNEL_IMAGETYPE}-initramfs-${MACHINE}.bin', '${DEPLOY_DIR_IMAGE}/${KERNEL_IMAGETYPE}-${MACHINE}.bin', d)}"
-GAISLER_MKLINUXIMG_RAMIMAGE ?= "${@bb.utils.contains('INITRAMFS_IMAGE_BUNDLE', '1', '${IMGDEPLOYDIR}/${IMAGE_BASENAME}-initramfs-${MACHINE}.ram', '${IMGDEPLOYDIR}/${IMAGE_BASENAME}-${MACHINE}.ram', d)}"
+do_configure[noexec] = "1"
 
-IMAGE_CMD:ramimage() {
+do_compile() {
     xml="${GAISLER_MKLINUXIMG_XML}"
     # mklinuximg stops with its usage text on an option it does not know.
     # Pass a driver's option only if this mklinuximg has it, and warn
@@ -63,7 +70,15 @@ IMAGE_CMD:ramimage() {
     done
     CFLAGS="-I${STAGING_INCDIR}/linux -I${STAGING_INCDIR}" \
     CROSS_COMPILE=${STAGING_BINDIR_TOOLCHAIN}/${TARGET_PREFIX} \
-    mklinuximg "${GAISLER_MKLINUXIMG_KERNEL}" "${GAISLER_MKLINUXIMG_RAMIMAGE}" \
+    mklinuximg "${DEPLOY_DIR_IMAGE}/${GAISLER_MKLINUXIMG_KERNEL}" "${B}/${GAISLER_RAMIMAGE}" \
         -base "${GAISLER_MKLINUXIMG_BASE}" -cmdline "${GAISLER_MKLINUXIMG_CMDLINE}" \
         ${xml:+-xml "$xml"} -mcpu - ${GAISLER_MKLINUXIMG_ARGS} $drivers
 }
+do_compile[cleandirs] = "${B}"
+do_compile[depends] += "virtual/kernel:do_deploy"
+do_compile[file-checksums] += "${@'${GAISLER_MKLINUXIMG_XML}:True' if d.getVar('GAISLER_MKLINUXIMG_XML') else ''}"
+
+do_deploy() {
+    install -m 0644 ${B}/${GAISLER_RAMIMAGE} ${DEPLOYDIR}/
+}
+addtask deploy after do_compile before do_build

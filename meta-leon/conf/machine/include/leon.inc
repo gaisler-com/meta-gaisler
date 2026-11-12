@@ -33,6 +33,15 @@ MACHINE_EXTRA_RRECOMMENDS += " kernel-modules"
 # clocksource.
 GRLIB_KERNEL_DRIVERS:append = "${@' gptimer-timer leon-clksrc' if bb.utils.to_boolean(d.getVar('GAISLER_PREEMPT_RT')) else ''}"
 
+# --- RAM image ---
+# The RAM image linux-ramimage deploys: the kernel, with the bundled
+# initramfs if any, wrapped by mklinuximg for GRMON and TSIM. With a
+# bundled initramfs it is named after that image, for example
+# gaisler-image-leon-initramfs-<machine>.ram or
+# core-image-minimal-initramfs-<machine>.ram, and otherwise
+# vmlinux-<machine>.ram.
+GAISLER_RAMIMAGE ?= "${@d.getVar('INITRAMFS_IMAGE').removesuffix('-initramfs') + '-initramfs' if bb.utils.to_boolean(d.getVar('INITRAMFS_IMAGE_BUNDLE')) else d.getVar('KERNEL_IMAGETYPE')}-${MACHINE}.ram"
+
 # --- GRMON (testimage) ---
 GRMON_OPTIONS ?= "-nb"
-GRMON_LOAD ?= "load ${DEPLOY_DIR_IMAGE}/${@os.path.basename(d.getVar('GAISLER_MKLINUXIMG_RAMIMAGE') or '')}; run"
+GRMON_LOAD ?= "load ${DEPLOY_DIR_IMAGE}/${GAISLER_RAMIMAGE}; run"
