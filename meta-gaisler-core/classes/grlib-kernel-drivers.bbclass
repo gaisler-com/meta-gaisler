@@ -23,6 +23,32 @@ require recipes-gaisler/grlib-drvpkg/include/grlib-drvpkg-src.inc
 GRLIB_DRVPKG_DRIVERS = "spw spwrouter grspfi"
 GRLIB_DRVPKG_DIR ?= "${UNPACKDIR}/grlib-linux-drvpkg-${GRLIB_DRV_PV}/kernel/drivers/grlib"
 
+# Modules to load at boot when a driver is built as a module.
+#
+# grspfi and grspw_user are character device modules with no device of
+# their own, so nothing loads them otherwise. Loading them also loads
+# grspfi_drv and grspw, which they depend on.
+#
+# grspw_router is bound by its device tree node, but only a device
+# manager such as udev loads modules for devices. The BusyBox images have
+# none, so it is listed too.
+#
+# The modules are listed in a modules-load.d file, which both BusyBox init
+# (modutils-initscripts) and systemd (systemd-modules-load) read.
+GRLIB_KERNEL_DRIVERS_AUTOLOAD[doc] = "Modules to load at boot by GRLIB_KERNEL_DRIVERS driver built as a module"
+GRLIB_KERNEL_DRIVERS_AUTOLOAD[grspfi] = "grspfi"
+GRLIB_KERNEL_DRIVERS_AUTOLOAD[spw] = "grspw_user"
+GRLIB_KERNEL_DRIVERS_AUTOLOAD[spwrouter] = "grspw_router"
+
+def grlib_kernel_drivers_autoload(d):
+    modules = []
+    for name, mode in grlib_kernel_drivers(d).items():
+        if mode == 'm':
+            modules += (d.getVarFlag('GRLIB_KERNEL_DRIVERS_AUTOLOAD', name) or '').split()
+    return ' '.join(modules)
+
+KERNEL_MODULE_AUTOLOAD += "${@grlib_kernel_drivers_autoload(d)}"
+
 def grlib_kernel_drivers_fragments(d):
     drivers = grlib_kernel_drivers(d)
     return list(drivers) + (['modules'] if 'm' in drivers.values() else [])
