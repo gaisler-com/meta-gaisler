@@ -7,12 +7,9 @@ IMAGE_LINGUAS = ""
 IMAGE_FSTYPES = "${INITRAMFS_FSTYPES}"
 IMAGE_NAME_SUFFIX = ""
 
-# Break deps for INITRAMFS_IMAGE_BUNDLE=1
-python () {
-    if d.getVar('INITRAMFS_IMAGE_BUNDLE') == '1':
-      d.setVar('EXTRA_IMAGEDEPENDS', '')
-      d.appendVarFlag('do_build', 'depends', ' opensbi:do_deploy')
-}
+# OpenSBI with the kernel that bundles this image. The kernel waits for
+# the image, so only its do_build can wait for OpenSBI.
+do_build[depends] += "${@'opensbi:do_deploy' if bb.utils.to_boolean(d.getVar('INITRAMFS_IMAGE_BUNDLE')) else ''}"
 
 IMAGE_INSTALL += "packagegroup-gaisler-boot"
 inherit core-image
