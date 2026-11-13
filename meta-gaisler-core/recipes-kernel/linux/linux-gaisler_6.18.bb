@@ -28,6 +28,11 @@ SRC_URI:append = "${@' file://preempt-rt.cfg' if bb.utils.to_boolean(d.getVar('G
 GAISLER_FTRACE ??= "0"
 SRC_URI:append = "${@' file://ftrace.cfg' if bb.utils.to_boolean(d.getVar('GAISLER_FTRACE')) else ''}"
 
+# GAISLER_LOCALVERSION_AUTO = "1" adds the git revision to the kernel
+# version, as kas/features/kernel-local.yml does.
+GAISLER_LOCALVERSION_AUTO ??= "0"
+SRC_URI:append = "${@'' if bb.utils.to_boolean(d.getVar('GAISLER_LOCALVERSION_AUTO')) else ' file://localversion.cfg'}"
+
 SRC_URI:append = " git://git.yoctoproject.org/yocto-kernel-cache;type=kmeta;name=meta;branch=yocto-6.18;destsuffix=kernel-meta;protocol=https"
 SRCREV_meta ?= "2f71b0a288c307062fc60948ac793d8d51c685e2"
 SRCREV_FORMAT = "default_meta"

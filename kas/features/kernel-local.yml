@@ -18,3 +18,4 @@ local_conf_header:
     # Without this the build takes the recipe's release commit, which the
     # local tree also has, instead of the branch tip.
     SRCREV:pn-linux-gaisler = "${AUTOREV}"
+    GAISLER_LOCALVERSION_AUTO = "1"
