@@ -9,7 +9,6 @@ GAISLER_LINUX_TAG ?= "gaisler-6.18-1.0"
 
 LINUX_VERSION = "6.18.62"
 PV = "${LINUX_VERSION}+git"
-PR = "r0"
 
 SRCREV = "8aeff4fb6e51cde78079082084cd741fb8de9440"
 SRC_URI = "${GAISLER_LINUX_GIT};nobranch=1;tag=${GAISLER_LINUX_TAG}"
