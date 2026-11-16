@@ -1,5 +1,9 @@
 require noel-tunes.inc
 
+# Shared override for every NOEL-V machine (noel32, noel64, noelv-gr765),
+# so recipes can key on ":noel" instead of listing each machine.
+MACHINEOVERRIDES =. "noel:"
+
 PREFERRED_PROVIDER_virtual/kernel = "linux-gaisler"
 KERNEL_IMAGETYPE = "Image"
 
