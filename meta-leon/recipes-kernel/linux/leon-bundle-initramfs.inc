@@ -9,7 +9,7 @@
 # ".cpio" paths changed to ".cpio.gz" -- re-sync them when kernel.bbclass
 # changes.
 
-copy_initramfs() {
+copy_initramfs:leon() {
 	echo "Copying initramfs into ./usr ..."
 	# In case the directory is not created yet from the first pass compile:
 	mkdir -p ${B}/usr
@@ -22,7 +22,7 @@ copy_initramfs() {
 	[ -f ${B}/usr/${INITRAMFS_IMAGE_NAME}.cpio.gz ] && echo "Finished copy of initramfs into ./usr" || die "Could not find ${INITRAMFS_DEPLOY_DIR_IMAGE}/${INITRAMFS_IMAGE_NAME}.cpio.gz for bundling; INITRAMFS_IMAGE_NAME might be wrong."
 }
 
-do_bundle_initramfs () {
+do_bundle_initramfs:leon () {
 	echo "Creating a kernel image with a bundled initramfs..."
 	copy_initramfs
 	# Backing up kernel image relies on its type(regular file or symbolic link)
