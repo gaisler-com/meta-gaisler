@@ -44,9 +44,10 @@ Build on a host that Yocto supports. The Yocto manual lists the
 
 ## Distributions
 
-meta-gaisler-core defines the distribution `gaisler`. meta-leon and
-meta-noel build `gaisler-leon` and `gaisler-noel` on it. Another
-distribution can include `conf/distro/gaisler.conf` in the same way.
+meta-gaisler-core defines the distribution `gaisler`. The distributions
+`gaisler-leon` and `gaisler-noel` build on it for the LEON and NOEL-V
+machines. Another distribution can include `conf/distro/gaisler.conf`
+in the same way.
 
 ## Distribution features
 

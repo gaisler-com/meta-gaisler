@@ -1,8 +1,8 @@
 # meta-leon
 
 meta-leon holds the LEON machines `leon3`, `leon5`, `leon-gr740` and
-`leon-gr765`. It also holds the distribution `gaisler-leon` and the
-images `gaisler-image-leon` and `gaisler-image-leon-initramfs`.
+`leon-gr765`. It also holds the images `gaisler-image-leon` and
+`gaisler-image-leon-initramfs`.
 
 A LEON kernel boots from a RAM image. The recipe `linux-ramimage` wraps
 the kernel in the loader of mklinuximg and deploys
