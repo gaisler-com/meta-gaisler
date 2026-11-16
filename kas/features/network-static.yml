@@ -1,11 +1,12 @@
 header:
   version: 14
 # The target's address: export GAISLER_ETH_IP, GAISLER_ETH_NETMASK or
-# GAISLER_ETH_GATEWAY in your shell to override these defaults.
+# GAISLER_ETH_GATEWAY in your shell to set your own. The defaults are
+# the addresses runqemu gives a target on its tap network.
 env:
-  GAISLER_ETH_IP: "10.10.12.56"
+  GAISLER_ETH_IP: "192.168.7.2"
   GAISLER_ETH_NETMASK: "255.255.255.0"
-  GAISLER_ETH_GATEWAY: "10.10.12.1"
+  GAISLER_ETH_GATEWAY: "192.168.7.1"
 local_conf_header:
   netconf: |
     GAISLER_ETH_MODE = "static"
