@@ -1,3 +1,0 @@
-# DejaGnu board: run the GDB testsuite natively on the LEON target.
-load_board_description "local-board"
-set_board_info compiler "[find_gcc]"
