@@ -157,3 +157,17 @@ KERNEL_MODULE_AUTOLOAD:append = " greth"
 
 This loads GRETH at every boot when the kernel builds it as a module. A
 driver that a service needs during boot can also be built in.
+
+## Maintainers
+
+- Kristoffer Modig <kristoffer.modig@gaisler.com>
+
+## Patches
+
+Send patches as pull requests to
+https://github.com/gaisler-com/meta-gaisler. Prefix the commit summary
+with the layer and the recipe it changes:
+
+```
+meta-gaisler-core: busybox: Enable the watchdog applet
+```

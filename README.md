@@ -124,6 +124,10 @@ instead.
 The layers are under the MIT license in `COPYING.MIT`. Each recipe
 gives the license of the software it builds in `LICENSE`.
 
+## Maintainers
+
+- Kristoffer Modig <kristoffer.modig@gaisler.com>
+
 ## Patches
 
 Send patches as pull requests to
