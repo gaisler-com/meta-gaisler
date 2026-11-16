@@ -4,7 +4,7 @@
 # first connection. With the root filesystem in RAM this happens at every
 # boot and takes seconds. Start dropbear with -R instead, which makes the
 # host key the first connection needs.
-do_install:append() {
+do_install:append:gaisler() {
 	sed -i -e '/^\tgen_keys$/d' ${D}${sysconfdir}/init.d/dropbear
 	sed -i -e 's/^DROPBEAR_EXTRA_ARGS="\(.*\)"$/DROPBEAR_EXTRA_ARGS="\1 -R"/' ${D}${sysconfdir}/default/dropbear
 	! grep -q '^[[:space:]]*gen_keys$' ${D}${sysconfdir}/init.d/dropbear ||

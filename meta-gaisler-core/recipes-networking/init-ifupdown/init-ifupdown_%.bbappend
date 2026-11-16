@@ -1,14 +1,14 @@
-FILESEXTRAPATHS:prepend := "${THISDIR}/files:"
+FILESEXTRAPATHS:prepend:gaisler := "${THISDIR}/files:"
 
 GAISLER_ETH_MODE ?= "dhcp"
 
-SRC_URI += " \
+SRC_URI:append:gaisler = " \
     file://interfaces \
     file://interfaces.dhcp   \
     file://interfaces.static \
 "
 
-do_install:append() {
+do_install:append:gaisler() {
     if ${@bb.utils.contains('DISTRO_FEATURES', 'network-config', 'true', 'false', d)}; then
         install -d ${D}${sysconfdir}/network
         install -m 0644 ${UNPACKDIR}/interfaces \
