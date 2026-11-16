@@ -1,6 +1,6 @@
 SUMMARY     = "Frontgrade Gaisler userspace tools package group"
 DESCRIPTION = "Package group containing all Gaisler userspace tools and utilities"
-LICENSE     = "CLOSED"
+LICENSE     = "MIT"
 
 
 inherit packagegroup

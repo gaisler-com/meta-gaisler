@@ -1,7 +1,8 @@
 SUMMARY = "mklinuximg: LEON Linux RAM Loader"
 DESCRIPTION = "Supports Linux Kernels: 2.6.36 and later. Supports LEON SPARCv7 and SPARCv8 with/out hardware FPU"
-LICENSE = "GPL-2.0-only"
-LIC_FILES_CHKSUM = "file://${COREBASE}/meta/files/common-licenses/GPL-2.0-only;md5=801f80980d171dd6425610833a22dbe6"
+LICENSE = "GPL-2.0-or-later"
+LIC_FILES_CHKSUM = "file://doc/gpl-2.0.txt;md5=b234ee4d69f5fce4486a80fdaf4a4263 \
+                    file://src/prom.c;beginline=5;endline=8;md5=9e72e9b0618520c46589d976c9ca1de6"
 
 inherit native
 
