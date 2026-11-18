@@ -19,7 +19,7 @@ GAISLER_MKLINUXIMG_BASE ?= "0x40000000"
 GAISLER_MKLINUXIMG_BASE[doc] = "Linux Base Address. Optional physical base address. \
 The Linux kernel will be placed at this address in main memory. \
 The default is 0x40000000."
-GAISLER_MKLINUXIMG_CMDLINE ?= "${CMDLINE_CONSOLE}"
+GAISLER_MKLINUXIMG_CMDLINE ?= "console=ttyS0,${GAISLER_CONSOLE_BAUD}"
 GAISLER_MKLINUXIMG_CMDLINE[doc] = "Commandline to pass to the kernel"
 GAISLER_MKLINUXIMG_XML ?= ""
 GAISLER_MKLINUXIMG_XML[doc] = "XML file with device tree additions"
