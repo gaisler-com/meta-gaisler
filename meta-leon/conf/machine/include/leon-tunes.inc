@@ -16,10 +16,6 @@ TUNE_ARCH .= "${@bb.utils.contains('TUNE_FEATURES', 'm32', 'sparc', '', d)}"
 TUNEVALID[fpu-hard] = "Use hardware FPU."
 TUNE_CCARGS .= "${@bb.utils.contains('TUNE_FEATURES', 'fpu-hard', ' -mhard-float', '', d)}"
 
-TUNEVALID[fpu-soft] = "Use software FPU."
-TUNE_CCARGS .= "${@bb.utils.contains('TUNE_FEATURES', 'fpu-soft', ' -msoft-float', '', d)}"
-TARGET_FPU .= "${@bb.utils.contains('TUNE_FEATURES', 'fpu-soft', 'soft', '', d)}"
-
 # GCC has no -mcpu=leon4; LEON4 (GR740) is built as leon3.
 TUNEVALID[leon3] = "Enable LEON3/LEON4 specific processor optimizations"
 TUNE_CCARGS .= "${@bb.utils.contains('TUNE_FEATURES', 'leon3', ' -mcpu=leon3', '', d)}"
