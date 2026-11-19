@@ -40,6 +40,8 @@ QEMU_EXTRAOPTIONS:tune-leon5 = " -cpu LEON3"
 QEMU_TARGETS:append:pn-qemu-native = " sparc"
 QEMU_TARGETS:append:pn-nativesdk-qemu = " sparc"
 QEMU_TARGETS:append:pn-qemu = " sparc"
+QEMU_TARGETS:append:pn-qemu-system-native = " sparc"
+SRC_URI:append:pn-qemu-system-native = " file://0001-hw-sparc-leon3-Set-sp-to-end-of-RAM-in-the-kernel-bo.patch"
 
 TUNE_FEATURES:tune-leon3 = "v8 m32 fpu-hard leon3"
 BASE_LIB:tune-leon3 = "lib"

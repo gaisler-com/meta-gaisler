@@ -1,0 +1,63 @@
+From a9450c3d9404d3fb3fe7a45ba99a95e8b0e83f16 Mon Sep 17 00:00:00 2001
+From: Ludwig Rydberg <ludwig.rydberg@gaisler.com>
+Date: Thu, 19 Nov 2026 11:16:44 +0100
+Subject: [PATCH] hw/sparc/leon3: Set %sp to end of RAM in the -kernel boot
+ loader
+
+Set %sp to end of memory (as GRMON does) in the small boot loader
+that runs a -kernel image without a -bios. Linux RAM images made by
+mklinuximg (Gaisler's OPENPROM) take the end of RAM from %sp:
+
+Mklinuximg v2.0.22 - src/head.S:247-251
+
+/* Stack pointer is already set by bootloader, it tells us where
+ * end of memory is.
+ */
+sethi   %hi(end_of_mem), %l0
+st      %sp, [%l0 + %lo(end_of_mem)]
+
+Upstream-Status: Pending
+Signed-off-by: Ludwig Rydberg <ludwig.rydberg@gaisler.com>
+---
+ hw/sparc/leon3.c | 11 +++++++++--
+ 1 file changed, 9 insertions(+), 2 deletions(-)
+
+diff --git a/hw/sparc/leon3.c b/hw/sparc/leon3.c
+index 631c6113b5cc..3297fada152c 100644
+--- a/hw/sparc/leon3.c
++++ b/hw/sparc/leon3.c
+@@ -105,7 +105,7 @@ static uint32_t *gen_store_u32(uint32_t *code, hwaddr addr, uint32_t val)
+  * initialization, it allows to use the same reset address for all the
+  * cpus.
+  */
+-static void write_bootloader(void *ptr, hwaddr kernel_addr)
++static void write_bootloader(void *ptr, hwaddr kernel_addr, hwaddr stack_top)
+ {
+     uint32_t *p = ptr;
+     uint32_t *sec_cpu_branch_p = NULL;
+@@ -136,6 +136,12 @@ static void write_bootloader(void *ptr, hwaddr kernel_addr)
+     stl_p(sec_cpu_branch_p, 0x12800000
+           + (p - sec_cpu_branch_p));
+ 
++    /* Set the stack pointer to the end of RAM, as a boot loader does */
++    stl_p(p++, 0x1d000000 + extract32(stack_top, 10, 22));
++                            /* sethi %hi(stack_top), %sp */
++    stl_p(p++, 0x9c13a000 + extract32(stack_top, 0, 10));
++                            /* or %sp, %lo(stack_top), %sp */
++
+     /* JUMP to the entry point                                     */
+     stl_p(p++, 0x82100000); /* mov %g0, %g1 */
+     stl_p(p++, 0x03000000 + extract32(kernel_addr, 10, 22));
+@@ -395,7 +401,8 @@ static void leon3_generic_hw_init(MachineState *machine)
+              * the machine in an initialized state through a little
+              * bootloader.
+              */
+-            write_bootloader(memory_region_get_ram_ptr(prom), entry);
++            write_bootloader(memory_region_get_ram_ptr(prom), entry,
++                             LEON3_RAM_OFFSET + machine->ram_size);
+             reset_info->entry = LEON3_PROM_OFFSET;
+             for (i = 0; i < machine->smp.cpus; i++) {
+                 reset_info->info[i].cpu->env.pc = LEON3_PROM_OFFSET;
+-- 
+2.35.3
+
