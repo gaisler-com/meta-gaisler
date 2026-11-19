@@ -37,6 +37,9 @@ PACKAGE_EXTRA_ARCHS:tune-sparc = "sparc"
 # model; LEON5 is also SPARC V8 with CASA, so LEON3 emulation covers it.
 QEMU_EXTRAOPTIONS:tune-leon3 = " -cpu LEON3"
 QEMU_EXTRAOPTIONS:tune-leon5 = " -cpu LEON3"
+QEMU_TARGETS:append:pn-qemu-native = " sparc"
+QEMU_TARGETS:append:pn-nativesdk-qemu = " sparc"
+QEMU_TARGETS:append:pn-qemu = " sparc"
 
 TUNE_FEATURES:tune-leon3 = "v8 m32 fpu-hard leon3"
 BASE_LIB:tune-leon3 = "lib"
