@@ -9,7 +9,11 @@ IMAGE_NAME_SUFFIX = ""
 
 # OpenSBI with the kernel that bundles this image. The kernel waits for
 # the image, so only its do_build can wait for OpenSBI.
-do_build[depends] += "${@'opensbi:do_deploy' if bb.utils.to_boolean(d.getVar('INITRAMFS_IMAGE_BUNDLE')) else ''}"
+do_build[depends] += "${@'opensbi:do_build' if bb.utils.to_boolean(d.getVar('INITRAMFS_IMAGE_BUNDLE')) else ''}"
+
+# The boot file in the image's SBOM
+inherit gaisler-boot-spdx
+GAISLER_BOOT_SPDX_FILES = "${@'opensbi:fw_payload.elf' if bb.utils.to_boolean(d.getVar('INITRAMFS_IMAGE_BUNDLE')) else ''}"
 
 IMAGE_INSTALL += "packagegroup-gaisler-boot"
 inherit core-image
