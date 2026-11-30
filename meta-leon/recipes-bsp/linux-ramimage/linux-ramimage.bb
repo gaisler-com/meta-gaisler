@@ -84,3 +84,6 @@ do_deploy() {
     install -m 0644 ${B}/${GAISLER_RAMIMAGE} ${DEPLOYDIR}/
 }
 addtask deploy after do_compile before do_build
+
+# The RAM image is made from the kernel: link its build in the SPDX
+do_create_spdx[depends] += "virtual/kernel:do_create_spdx"
