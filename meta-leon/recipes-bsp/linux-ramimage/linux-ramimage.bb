@@ -5,8 +5,10 @@ kernel to populate the device tree and continues to boot the Linux kernel. \
 With INITRAMFS_IMAGE_BUNDLE the kernel carries its root filesystem and the \
 RAM image boots the whole system. More information can be found in the \
 user's manual: https://download.gaisler.com/products/leon-linux/doc/mklinuximg.pdf"
-LICENSE = "MIT"
-LIC_FILES_CHKSUM = "file://${COMMON_LICENSE_DIR}/MIT;md5=0835ade698e0bcf8506ecda2f7b4f302"
+# The RAM image is the kernel and mklinuximg's boot loader
+LICENSE = "GPL-2.0-only & GPL-2.0-or-later"
+LIC_FILES_CHKSUM = "file://${COMMON_LICENSE_DIR}/GPL-2.0-only;md5=801f80980d171dd6425610833a22dbe6 \
+                    file://${COMMON_LICENSE_DIR}/GPL-2.0-or-later;md5=fed54355545ffd980b814dab4a3b312c"
 
 COMPATIBLE_MACHINE = "leon"
 PACKAGE_ARCH = "${MACHINE_ARCH}"
