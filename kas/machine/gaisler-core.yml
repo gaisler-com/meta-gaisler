@@ -6,7 +6,7 @@ repos:
   openembedded-core:
     url: https://git.openembedded.org/openembedded-core
     branch: wrynose
-    commit: ef022bf82d79015802309d14c28b13373ebe53f5
+    commit: 0f03c732a0a2d0506b41b1abe60b3f368b2300dc
     layers:
       meta:
 
@@ -22,7 +22,7 @@ repos:
   bitbake:
     url: https://git.openembedded.org/bitbake
     branch: "2.18"
-    commit: fae9db3168dbff1b8c76fe9c6726a9687ff97514
+    commit: 51fd94a67fa17650a9ff623492005972bbc7d26f
     layers:
       .: disabled
 
