@@ -4,6 +4,9 @@ LIC_FILES_CHKSUM = "file://COPYING;md5=6bc538ed5bd9a7fc9398086aedcd7e46"
 
 inherit kernel kernel-yocto grlib-kernel-drivers
 
+# The statuses of the kernel CVEs that oe-core records for linux-yocto
+include recipes-kernel/linux/cve-exclusion.inc
+
 GAISLER_LINUX_GIT ?= "git://github.com/gaisler-com/gaisler-linux.git;protocol=https"
 GAISLER_LINUX_TAG ?= "gaisler-6.18-1.0"
 
