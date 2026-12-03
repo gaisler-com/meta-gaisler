@@ -8,12 +8,12 @@ inherit kernel kernel-yocto grlib-kernel-drivers
 include recipes-kernel/linux/cve-exclusion.inc
 
 GAISLER_LINUX_GIT ?= "git://github.com/gaisler-com/gaisler-linux.git;protocol=https"
-GAISLER_LINUX_TAG ?= "gaisler-6.18-1.0"
+GAISLER_LINUX_TAG ?= "gaisler-6.18-1.1"
 
 LINUX_VERSION = "6.18.62"
 PV = "${LINUX_VERSION}+git"
 
-SRCREV = "8aeff4fb6e51cde78079082084cd741fb8de9440"
+SRCREV = "7a9a46b31d035622873f9d91108e125931e3ce9a"
 SRC_URI = "${GAISLER_LINUX_GIT};nobranch=1;tag=${GAISLER_LINUX_TAG}"
 
 # The BSP layers name their in-tree defconfig (KBUILD_DEFCONFIG) and add
